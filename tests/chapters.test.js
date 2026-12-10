@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chapterKey, inferChapters, inspectChapterPage, readOutline } from '../src/chapters.js';
+import { chapterDownloads } from '../src/chapter-downloads.js';
 
 const makePage = (page, rows, printedPage = null) => inspectChapterPage({
   pageHeight: 800,
   printedPage,
   lines: rows.map(([text, size], i) => ({ text, height: size, baseline: 690 - i * 29, part: i })),
 }, page);
+
+test('gives parent and child chapters their own WAV boundaries including a mid-page heading', () => {
+  const start = { title: 'Bölüm I', page: 3, part: 0, depth: 0 };
+  const child = { title: 'Alt bölüm', page: 3, part: 2, depth: 1 };
+  const sibling = { title: 'Devam', page: 4, part: 1, depth: 1 };
+  const next = { title: 'Bölüm II', page: 8, part: 0, depth: 0 };
+  const [opening, first, nested, , last] = chapterDownloads([start, child, sibling, next], 12);
+  assert.equal(opening.end, start);
+  assert.equal(first.end, next);
+  assert.equal(nested.end, sibling);
+  assert.deepEqual(last.end, { page: 13, part: 0 });
+  assert.deepEqual(chapterDownloads([], 10).map(({ entry, end }) => [entry.page, end.page]), [[1, 9], [9, 11]]);
+});
 
 test('reuses valid internal PDF bookmarks, without duplicate or boilerplate links', async () => {
   const chapter = { title: 'Bölüm 1', dest: [1, { name: 'XYZ' }, 0, 690] };

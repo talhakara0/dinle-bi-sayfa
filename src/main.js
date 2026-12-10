@@ -12,6 +12,8 @@ import { chapterKey, compareLocation } from './chapters.js';
 import { chapterDownloads } from './chapter-downloads.js';
 import { SAMPLE_RATE } from './narration-index.js';
 import { prepareWavePart } from './wav-download.js';
+import { NarrationAudio } from './narration-audio.js';
+import { completeClip, openClip, prefetchClip } from './speech-client.js';
 
 let pdfEngine;
 function loadPdfEngine() {
@@ -46,7 +48,7 @@ const ids = [
   'chapter-export-save', 'chapter-export-next', 'chapter-export-cancel',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
-const audio = new Audio();
+const audio = new NarrationAudio();
 const narrow = matchMedia('(max-width: 780px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -131,9 +133,7 @@ function stopReading() {
   position = playbackPosition();
   run?.controller.abort();
   run = undefined;
-  audio.pause();
-  audio.removeAttribute('src');
-  audio.load();
+  audio.reset();
   updateTimeline();
   ui['page-text'].querySelector('.current')?.classList.remove('current');
   updateControls();
@@ -471,24 +471,6 @@ async function moveTo(target, resume = false, end) {
   if (resume) void playFromPage(position.part, position.offset);
 }
 
-function queuedAudio(part, signal) {
-  const pending = fetch('/api/speech', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: part }),
-    signal,
-  }).then(async (response) => {
-    if (!response.ok) throw new Error('Ses hazırlanamadı. Tekrar denemek için Dinle’ye bas.');
-    const header = response.headers.get('X-Word-Timings');
-    const timings = header ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(header), (letter) => letter.charCodeAt(0)))) : [];
-    const count = response.headers.get('X-Sample-Count');
-    return { blob: await response.blob(), timings, samples: count === null ? undefined : Number(count) };
-  });
-  // Preloaded requests may finish or abort before the player awaits them.
-  pending.catch(() => {});
-  return pending;
-}
-
 function needsChapterDownloads() {
   const duration = timeline?.duration ?? earlyDuration;
   const threshold = timeline?.measured ? WAV_DATA_LIMIT : WAV_DATA_LIMIT * 0.9;
@@ -552,8 +534,8 @@ async function exportWave(target, cursor = target.start, sequence = 1) {
     const { blob, next } = await prepareWavePart(cursor, target.end, {
       signal,
       limit: target.kind === 'book' ? WAV_DATA_LIMIT : undefined,
-      readParts: async (page) => (await readPdfPage(source, page)).parts,
-      speak: async (text, signal) => (await queuedAudio(text, signal)).blob,
+      readParts: async (page) => (await getPage(page, source)).parts,
+      speak: async (text, signal) => (await completeClip(text, signal)).blob,
       onPage(page, last) {
         if (target.kind === 'book' && needsChapterDownloads()) {
           throw new Error('Kitap tek WAV sınırını aşıyor. Bölümleri WAV indir düğmesini kullan.');
@@ -601,9 +583,10 @@ function downloadBook() {
 function followWords(paragraph, ranges) {
   let frame;
   let highlighted;
+  const spans = new Map([...paragraph.querySelectorAll('[data-token]')].map((node) => [Number(node.dataset.token), node]));
   const draw = () => {
     const current = wordAt(ranges, audio.currentTime * 1000);
-    const next = current ? paragraph.querySelector(`[data-token="${current.token}"]`) : null;
+    const next = current ? spans.get(current.token) : null;
     if (next !== highlighted) {
       highlighted?.classList.remove('spoken');
       next?.classList.add('spoken');
@@ -619,9 +602,18 @@ function followWords(paragraph, ranges) {
     }
     frame = requestAnimationFrame(draw);
   };
-  draw();
+  function pause() { cancelAnimationFrame(frame); }
+  function start() {
+    pause();
+    draw();
+  }
+  if (!audio.paused) start();
+  audio.addEventListener('playing', start);
+  audio.addEventListener('pause', pause);
   return () => {
-    cancelAnimationFrame(frame);
+    pause();
+    audio.removeEventListener('playing', start);
+    audio.removeEventListener('pause', pause);
     highlighted?.classList.remove('spoken');
   };
 }
@@ -671,7 +663,7 @@ function waitForAudio(signal) {
 
 function followingPart(source, number, parts, index, signal) {
   if (index + 1 < parts.length) {
-    return Promise.resolve({ number, index: index + 1, clip: queuedAudio(parts[index + 1], signal) });
+    return Promise.resolve({ number, index: index + 1, text: parts[index + 1] });
   }
 
   const next = (async () => {
@@ -680,7 +672,7 @@ function followingPart(source, number, parts, index, signal) {
       const result = await getPage(target);
       signal.throwIfAborted();
       if (result.parts.length) {
-        return { number: target, index: 0, clip: queuedAudio(result.parts[0], signal) };
+        return { number: target, index: 0, text: result.parts[0] };
       }
     }
   })();
@@ -693,6 +685,7 @@ async function playFromPage(
   startAt = position.page === pageNumber ? position.offset : 0,
 ) {
   if (!visiblePage?.parts[firstIndex]) return;
+  void audio.activate().catch(() => {});
   const source = book;
   stopReading();
   const session = { controller: new AbortController(), paused: false, active: false };
@@ -700,7 +693,7 @@ async function playFromPage(
   const { signal } = session.controller;
   updateControls();
 
-  let entry = { number: pageNumber, index: firstIndex, clip: queuedAudio(visiblePage.parts[firstIndex], signal) };
+  let entry = { number: pageNumber, index: firstIndex, text: visiblePage.parts[firstIndex] };
   try {
     while (entry) {
       signal.throwIfAborted();
@@ -714,18 +707,18 @@ async function playFromPage(
         signal.throwIfAborted();
       }
       setStatus(ui['player-status'], `${entry.number}. sayfanın sesi hazırlanıyor…`);
-      const { blob, timings, samples } = await entry.clip;
-      await waitForResume(session);
+      const clip = await openClip(entry.text, signal);
+      const { timings, samples } = clip;
       signal.throwIfAborted();
       if (timeline && Number.isSafeInteger(samples)) {
         timeline.setSamples(entry.number, entry.index, samples);
         timeline.reflow();
         updateChapterDurations();
       }
-      latestClip = { blob, name: `${ui.filename.textContent} - sayfa ${entry.number} bölüm ${entry.index + 1}.wav` };
-      ui['download-clip'].disabled = false;
+      latestClip = undefined;
+      ui['download-clip'].disabled = true;
+      const clipName = `${ui.filename.textContent} - sayfa ${entry.number} bölüm ${entry.index + 1}.wav`;
 
-      const objectUrl = URL.createObjectURL(blob);
       const paragraph = ui['page-text'].children[entry.index];
       const text = visiblePage.parts[entry.index];
       const tokens = tokenize(text);
@@ -738,16 +731,31 @@ async function playFromPage(
       }
       let stopFollowing;
       try {
-        audio.src = objectUrl;
+        audio.reset();
         audio.playbackRate = Number(ui.speed.value);
-        if (startAt > 0) {
-          audio.currentTime = startAt;
-          startAt = 0;
-        }
-        session.active = true;
-        if (paragraph) stopFollowing = followWords(paragraph, ranges);
+        audio.currentTime = startAt;
+        startAt = 0;
         const ended = waitForAudio(signal);
         ended.catch(() => {});
+        const first = Promise.withResolvers();
+        void clip.pump((pcm) => {
+          signal.throwIfAborted();
+          audio.append(pcm);
+          first.resolve();
+        }).then(({ blob }) => {
+          if (signal.aborted) return;
+          latestClip = { blob, name: clipName };
+          ui['download-clip'].disabled = false;
+          audio.finish(blob);
+        }).catch((error) => {
+          first.reject(error);
+          if (!signal.aborted && run === session) audio.dispatchEvent(new Event('error'));
+        });
+        await first.promise;
+        await waitForResume(session);
+        signal.throwIfAborted();
+        session.active = true;
+        if (paragraph) stopFollowing = followWords(paragraph, ranges);
         try {
           await audio.play();
         } catch (error) {
@@ -760,6 +768,9 @@ async function playFromPage(
         if (!session.paused) setStatus(ui['player-status'], `${entry.number}. sayfa okunuyor.`);
         updateChapterPlayback();
         const next = followingPart(source, entry.number, visiblePage.parts, entry.index, signal);
+        void next.then((upcoming) => {
+          if (upcoming && !signal.aborted && !session.paused) prefetchClip(upcoming.text, signal);
+        }).catch(() => {});
         await ended;
         signal.throwIfAborted();
         position.offset = audio.currentTime;
@@ -769,7 +780,6 @@ async function playFromPage(
         session.active = false;
         stopFollowing?.();
         paragraph?.classList.remove('current');
-        URL.revokeObjectURL(objectUrl);
       }
     }
     signal.throwIfAborted();
@@ -912,6 +922,7 @@ function renderChapters() {
     const end = ranges.get(entry);
     chapterRows.push({ entry, end, button, duration, location, playingLabel });
     button.addEventListener('click', () => {
+      void audio.activate().catch(() => {});
       ui['chapters-dialog'].close();
       void moveTo({ page: entry.page, part: entry.part ?? 0, offset: 0 }, true, end ?? { page: book.numPages + 1, part: 0 });
     });
@@ -995,6 +1006,7 @@ function renderNotes() {
 }
 
 async function openNotePosition(note) {
+  if (note.part !== undefined) void audio.activate().catch(() => {});
   ui['notes-dialog'].close();
   await moveTo({ page: note.page, part: note.part ?? 0, offset: note.time ?? 0 }, note.part !== undefined);
 }

@@ -130,6 +130,14 @@ try {
   console.log('Masaüstü bölüm paneli, doğrudan oynatma ve WAV süreleri doğrulandı.');
 
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.addInitScript(() => {
+    const original = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...args) {
+      return original.apply(this, args).then(() => {
+        window.lastNativePlayback = { rate: this.playbackRate, preservesPitch: this.preservesPitch };
+      });
+    };
+  });
   await phone.goto(url);
   await phone.getByRole('button', { name: 'Örnek PDF’yi aç' }).tap();
   await phone.waitForFunction(() => document.querySelector('#timeline-status').textContent === 'Toplam kitap süresi.');
@@ -146,6 +154,8 @@ try {
   await phone.getByRole('button', { name: /^Bölümler/ }).tap();
   await mobileChapter.getByText('Çalıyor').waitFor();
   await phone.getByRole('button', { name: 'Bölümleri kapat' }).tap();
+  await phone.locator('#speed').selectOption('1.25');
+  await phone.waitForFunction(() => window.lastNativePlayback?.rate === 1.25 && window.lastNativePlayback.preservesPitch);
   await phone.close();
   console.log('390 px dokunmatik mobil alt panel, süre ve dokunarak doğrudan oynatma doğrulandı.');
 } finally {

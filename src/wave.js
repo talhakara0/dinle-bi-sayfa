@@ -3,6 +3,23 @@ export const WAV_DATA_LIMIT = 0xffffffff - 36;
 export const WAV_PART_LIMIT = 64 * 1024 * 1024;
 const text = new TextDecoder();
 
+export function pcmWave(frames, samples, rate = 48_000) {
+  const header = new Uint8Array(WAV_HEADER_SIZE);
+  const encode = new TextEncoder();
+  for (const [tag, position] of [['RIFF', 0], ['WAVEfmt ', 8], ['data', 36]]) header.set(encode.encode(tag), position);
+  const view = new DataView(header.buffer);
+  view.setUint32(4, 36 + samples * 2, true);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  view.setUint32(40, samples * 2, true);
+  return new Blob([header, ...frames], { type: 'audio/wav' });
+}
+
 function matches(view, offset, value) {
   return text.decode(new Uint8Array(view.buffer, offset, value.length)) === value;
 }

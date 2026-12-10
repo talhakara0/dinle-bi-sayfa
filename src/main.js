@@ -71,6 +71,7 @@ let chapterRows = [];
 let chapterObserver;
 let chapterSearchFrame;
 const chapterSearchKeys = new WeakMap();
+let indexedPages;
 let scrubbing = false;
 let latestClip;
 let exportState;
@@ -144,6 +145,7 @@ function startAnalysis(document) {
   analysis = controller;
   chapters = undefined;
   downloadRanges = [];
+  indexedPages = undefined;
   timeline = undefined;
   earlyDuration = 0;
   scrubbing = false;
@@ -156,6 +158,9 @@ function startAnalysis(document) {
   updateTimeline();
   renderBookDownload();
   void analyzeBook(document, bookId, controller.signal, {
+    pages(pages) {
+      indexedPages = pages;
+    },
     estimate(seconds) {
       earlyDuration = seconds;
       setStatus(ui['timeline-status'], 'Örnek sayfalardan yaklaşık kitap süresi.');
@@ -208,9 +213,11 @@ function downloadFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function getPage(number) {
+function getPage(number, source = book) {
+  if (book !== source) return readPdfPage(source, number);
   if (!pageCache.has(number)) {
-    const entry = readPdfPage(book, number);
+    const indexed = indexedPages?.[number - 1];
+    const entry = indexed ? source.getPage(number).then((page) => ({ page, parts: indexed.texts })) : readPdfPage(source, number);
     pageCache.set(number, entry);
     entry.catch(() => {
       if (pageCache.get(number) === entry) pageCache.delete(number);

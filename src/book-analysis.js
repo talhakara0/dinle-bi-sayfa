@@ -1,9 +1,11 @@
 import { compareLocation, inferChapters, inspectChapterPage, locateOutlineTitle, readOutline } from './chapters.js';
 import { estimateSamples, NarrationIndex, SAMPLE_RATE } from './narration-index.js';
 import { readPdfPage } from './pdf-pages.js';
+import { readCache, writeCache } from './local-cache.js';
 
 // The cache key tracks the pinned voice and the PDF text segmentation.
 const CACHE_PREFIX = 'dinle:sure:ema-1.1.2:v4:';
+const BOOK_PREFIX = 'pdfjs-6.5.438:book-index:v1:';
 const PDF_BATCH = 4;
 const SPEECH_BATCH = 32;
 
@@ -53,7 +55,10 @@ async function sampleBook(document, signal, estimate) {
 async function measureBook(pages, bookKey, index, signal, onUpdate) {
   const jobs = pages.flatMap(({ page, texts }) => texts.map((text, part) => ({ page, part, text })));
   const key = CACHE_PREFIX + bookKey;
-  const planned = storedSamples(key, jobs.length);
+  const saved = await readCache('books', key);
+  signal.throwIfAborted();
+  const planned = Array.isArray(saved) && saved.length === jobs.length && saved.every(validSample)
+    ? saved : storedSamples(key, jobs.length);
   const pending = [];
   jobs.forEach(({ page, part }, item) => {
     if (planned[item] === null) pending.push(item);
@@ -69,14 +74,15 @@ async function measureBook(pages, bookKey, index, signal, onUpdate) {
   const order = [...calibration, ...pending.filter((item) => !calibration.has(item))];
   let dirty = false;
   let lastSave = Date.now();
+  let saving = Promise.resolve();
   function save() {
     if (!dirty) return;
-    try {
-      const existing = storedSamples(key, jobs.length);
-      localStorage.setItem(key, JSON.stringify(planned.map((value, item) => value ?? existing[item])));
-    } catch {
-      // The measurements are still available in this tab.
-    }
+    const snapshot = [...planned];
+    saving = saving.then(async () => {
+      const existing = await readCache('books', key);
+      const merged = snapshot.map((value, item) => value ?? existing?.[item] ?? null);
+      await writeCache('books', key, merged, merged.length * 8);
+    });
     dirty = false;
     lastSave = Date.now();
   }
@@ -114,6 +120,15 @@ async function measureBook(pages, bookKey, index, signal, onUpdate) {
 }
 
 export async function analyzeBook(document, bookKey, signal, callbacks) {
+  const key = BOOK_PREFIX + bookKey;
+  const cached = await readCache('books', key);
+  signal.throwIfAborted();
+  if (cached?.pages?.length === document.numPages && cached.chapters?.complete) {
+    callbacks.pages(cached.pages);
+    callbacks.chapters(cached.chapters);
+    await measureBook(cached.pages, bookKey, new NarrationIndex(cached.pages), signal, callbacks.timeline);
+    return;
+  }
   const [outline, sampled] = await Promise.all([
     readOutline(document).catch(() => []),
     sampleBook(document, signal, callbacks.estimate),
@@ -133,6 +148,7 @@ export async function analyzeBook(document, bookKey, signal, callbacks) {
 
   const pages = [];
   const metadata = [];
+  let lastYield = performance.now();
   for (let start = 1; start <= document.numPages; start += PDF_BATCH) {
     signal.throwIfAborted();
     const numbers = Array.from({ length: Math.min(PDF_BATCH, document.numPages - start + 1) }, (_, offset) => start + offset);
@@ -147,11 +163,20 @@ export async function analyzeBook(document, bookKey, signal, callbacks) {
         metadata.push(inspectChapterPage(result, page));
       }
     });
+    if (performance.now() - lastYield > 24) {
+      if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+      else await new Promise((resolve) => setTimeout(resolve, 0));
+      lastYield = performance.now();
+    }
   }
 
   const labels = outline.length ? [] : await document.getPageLabels().catch(() => []);
   signal.throwIfAborted();
   const chapters = outline.length ? { source: 'outline', entries: outline.sort(compareLocation) } : inferChapters(metadata, labels);
-  callbacks.chapters({ ...chapters, complete: true });
+  const result = { ...chapters, complete: true };
+  callbacks.pages(pages);
+  callbacks.chapters(result);
+  const bytes = pages.reduce((total, { texts }) => total + texts.reduce((sum, text) => sum + 2 * text.length + 32, 32), 0);
+  void writeCache('books', key, { pages, chapters: result }, bytes + chapters.entries.length * 256);
   await measureBook(pages, bookKey, new NarrationIndex(pages), signal, callbacks.timeline);
 }

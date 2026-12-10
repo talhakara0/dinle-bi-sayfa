@@ -38,9 +38,22 @@
             <span id="page-total"></span>
             <button class="button neutral icon" type="button" id="next" aria-label="Sonraki sayfa">›</button>
           </div>
+          <button class="button neutral compact" id="view-mode" type="button" aria-pressed="false">PDF görünümü</button>
         </div>
         <div class="workspace">
-          <div class="sheet" id="sheet"><canvas id="page-canvas" aria-label="PDF sayfası önizlemesi"></canvas></div>
+          <div class="reading-surface" id="reading-surface">
+            <div class="sheet" id="sheet" hidden><canvas id="page-canvas" aria-label="PDF sayfası önizlemesi"></canvas></div>
+            <div class="spread" id="spread" aria-label="Açık kitap">
+              <article class="book-leaf active-leaf" id="active-leaf">
+                <p class="folio" id="active-folio"></p>
+                <div class="leaf-text" id="page-text"></div>
+              </article>
+              <article class="book-leaf facing-leaf" id="facing-leaf" hidden>
+                <button class="folio text-button" id="facing-folio" type="button"></button>
+                <div class="leaf-text" id="facing-text"></div>
+              </article>
+            </div>
+          </div>
           <aside class="player" aria-labelledby="player-title">
             <div class="player-title">
               <h2 id="player-title">Sesli okuma</h2>
@@ -70,10 +83,6 @@
             <div class="note-actions">
               <button class="button neutral" id="add-note" type="button">Not al</button>
               <button class="button neutral" id="view-notes" type="button">Notlarım <span id="note-count">0</span></button>
-            </div>
-            <div class="transcript">
-              <h3>Sayfa metni</h3>
-              <div id="page-text"></div>
             </div>
           </aside>
         </div>

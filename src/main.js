@@ -6,6 +6,7 @@ import { WaveExport } from './wave.js';
 import { noteContext } from './note-context.js';
 import { loadNotes, pdfKey, saveBookNote } from './note-store.js';
 import { recordVoice, releaseMicrophone } from './voice-note.js';
+import { openSpread } from './book-spread.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -19,16 +20,20 @@ const ids = [
   'note-location', 'note-quote', 'note-body', 'note-error', 'save-note',
   'notes-dialog', 'notes-empty', 'notes-list', 'notes-status',
   'record-note', 'remove-recording', 'recording-preview', 'recording-status', 'note-audio',
+  'view-mode', 'reading-surface', 'spread', 'active-leaf', 'active-folio',
+  'facing-leaf', 'facing-folio', 'facing-text',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
 const sentenceSplitter = new Intl.Segmenter('tr', { granularity: 'sentence' });
+const narrow = matchMedia('(max-width: 780px)');
 
 let book;
 let bookId;
 let pageNumber = 1;
 let visiblePage;
 let renderVersion = 0;
+let canvasVersion = 0;
 let loadVersion = 0;
 let run;
 let latestClip;
@@ -36,6 +41,7 @@ let exportJob;
 let notes = [];
 let draft;
 let recording;
+let showOriginal = false;
 const pageCache = new Map();
 
 function setStatus(element, message) {
@@ -183,56 +189,101 @@ function getPage(number) {
   return pageCache.get(number);
 }
 
+function textBlocks(parts) {
+  if (!parts.length) {
+    const status = document.createElement('p');
+    status.className = 'empty-leaf';
+    status.textContent = 'Bu sayfada seçilebilir metin bulunamadı.';
+    return [status];
+  }
+  return parts.map((part, order) => {
+    const paragraph = document.createElement('p');
+    if (order === 0 && part.length < 60 && !/[.!?…]/u.test(part)) paragraph.className = 'leaf-heading';
+    paragraph.append(...tokenize(part).map((token, index) => {
+      if (!token.word) return document.createTextNode(token.text);
+      const word = document.createElement('span');
+      word.dataset.token = index;
+      word.textContent = token.text;
+      return word;
+    }));
+    return paragraph;
+  });
+}
+
+async function renderOriginal(page) {
+  const version = ++canvasVersion;
+  try {
+    const base = page.getViewport({ scale: 1 });
+    const width = Math.min(ui.sheet.clientWidth, 1000);
+    const scale = (width / base.width) * Math.min(devicePixelRatio, 2);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.id = 'page-canvas';
+    canvas.setAttribute('aria-label', `${page.pageNumber}. PDF sayfası önizlemesi`);
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    await page.render({ canvas, viewport }).promise;
+    if (version !== canvasVersion) return;
+    ui['page-canvas'].replaceWith(canvas);
+    ui['page-canvas'] = canvas;
+  } catch (error) {
+    if (version === canvasVersion) {
+      console.error('PDF önizlemesi oluşturulamadı.', error);
+      setStatus(ui['player-status'], 'PDF önizlemesi açılamadı.');
+    }
+  }
+}
+
+function updateSpread() {
+  if (!book) return;
+  const { facing } = openSpread(pageNumber, book.numPages, narrow.matches || showOriginal);
+  const version = renderVersion;
+  ui['facing-leaf'].hidden = facing === null;
+  ui.spread.classList.toggle('single-page', facing === null);
+  ui.spread.prepend(ui[facing !== null && facing < pageNumber ? 'facing-leaf' : 'active-leaf']);
+  ui['facing-text'].replaceChildren();
+  if (facing === null) return;
+  ui['facing-folio'].textContent = facing;
+  ui['facing-folio'].setAttribute('aria-label', `Sayfa ${facing}’e git`);
+  ui['facing-folio'].onclick = () => navigate(facing);
+  getPage(facing).then(({ parts }) => {
+    if (version === renderVersion && !ui['facing-leaf'].hidden) {
+      ui['facing-text'].replaceChildren(...textBlocks(parts));
+      ui['facing-text'].scrollTop = 0;
+    }
+  }).catch(() => {
+    if (version === renderVersion) setStatus(ui['facing-text'], 'Bu sayfa açılamadı.');
+  });
+}
+
 async function showPage(number) {
   const version = ++renderVersion;
+  canvasVersion += 1;
   pageNumber = number;
   visiblePage = undefined;
   ui['page-input'].value = number;
   ui['page-total'].textContent = `/ ${book.numPages}`;
+  ui['active-folio'].textContent = number;
   ui.previous.disabled = number === 1;
   ui.next.disabled = number === book.numPages;
   ui['page-text'].replaceChildren();
   updateControls();
+  updateSpread();
   setStatus(ui['player-status'], 'Sayfa açılıyor…');
 
   try {
     const result = await getPage(number);
     if (version !== renderVersion) return;
-    const base = result.page.getViewport({ scale: 1 });
-    const width = Math.min(ui.sheet.clientWidth, 1000);
-    const scale = (width / base.width) * Math.min(devicePixelRatio, 2);
-    const viewport = result.page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.id = 'page-canvas';
-    canvas.setAttribute('aria-label', `${number}. PDF sayfası önizlemesi`);
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
-    await result.page.render({ canvas, viewport }).promise;
-    if (version !== renderVersion) return;
-    ui['page-canvas'].replaceWith(canvas);
-    ui['page-canvas'] = canvas;
-    const blocks = result.parts.map((part) => {
-      const paragraph = document.createElement('p');
-      paragraph.append(...tokenize(part).map((token, index) => {
-        if (!token.word) return document.createTextNode(token.text);
-        const word = document.createElement('span');
-        word.dataset.token = index;
-        word.textContent = token.text;
-        return word;
-      }));
-      return paragraph;
-    });
-    ui['page-text'].replaceChildren(...blocks);
+    ui['page-text'].replaceChildren(...textBlocks(result.parts));
     ui['page-text'].scrollTop = 0;
     visiblePage = result;
+    if (showOriginal) void renderOriginal(result.page);
     setStatus(ui['player-status'], result.parts.length ? '' : 'Bu sayfada seçilebilir metin bulunamadı.');
     updateControls();
     return result;
   } catch (error) {
     if (version !== renderVersion) return;
     console.error('PDF sayfası işlenemedi.', error);
-    const canvas = ui['page-canvas'];
-    canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     setStatus(ui['player-status'], 'Bu sayfa açılamadı. Başka bir sayfa seçebilirsin.');
     updateControls();
   }
@@ -765,3 +816,13 @@ ui['note-editor'].addEventListener('close', () => {
   setStatus(ui['recording-status'], '');
 });
 ui['notes-dialog'].addEventListener('close', () => showVoice(ui['note-audio']));
+narrow.addEventListener('change', updateSpread);
+ui['view-mode'].addEventListener('click', () => {
+  showOriginal = !showOriginal;
+  ui['view-mode'].setAttribute('aria-pressed', showOriginal);
+  ui['view-mode'].textContent = showOriginal ? 'Kitap görünümü' : 'PDF görünümü';
+  ui.sheet.hidden = !showOriginal;
+  ui['reading-surface'].classList.toggle('source-view', showOriginal);
+  updateSpread();
+  if (showOriginal && visiblePage) void renderOriginal(visiblePage.page);
+});

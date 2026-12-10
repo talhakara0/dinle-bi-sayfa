@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WaveExport } from '../src/wave.js';
+import { prepareWavePart } from '../src/wav-download.js';
 
 function wave(rate, samples) {
   const buffer = Buffer.alloc(44 + samples.length * 2);
@@ -34,4 +35,27 @@ test('rejects mismatched rates, invalid chunks and an empty export', async () =>
   await assert.rejects(result.add(new Blob(['invalid'])), /PCM WAV/);
   await result.add(wave(48000, [2]));
   await assert.rejects(result.add(wave(24000, [5])), /birleştirilemiyor/);
+});
+
+test('splits a section at the byte budget, keeping both boundary paragraphs exactly once', async () => {
+  const requested = [];
+  const options = {
+    limit: 4,
+    signal: new AbortController().signal,
+    onPage() {},
+    readParts: async (page) => ({ 2: [1, 2, 3], 3: [4, 5] })[page],
+    speak: async (value) => {
+      requested.push(value);
+      return wave(48000, [value]);
+    },
+  };
+  const end = { page: 3, part: 1 };
+  const first = await prepareWavePart({ page: 2, part: 1 }, end, options);
+  assert.deepEqual([first.next.page, first.next.part], [3, 0]);
+  const second = await prepareWavePart(first.next, end, options);
+  assert.equal(second.next, undefined);
+  assert.deepEqual(requested, [2, 3, 4]);
+  const bytes = (await Promise.all([first, second].map(async ({ blob }) => Buffer.from(await blob.arrayBuffer()))));
+  assert.deepEqual(bytes.map((buffer) => buffer.readUInt32LE(40)), [4, 2]);
+  assert.deepEqual([bytes[0].readInt16LE(44), bytes[0].readInt16LE(46), bytes[1].readInt16LE(44)], [2, 3, 4]);
 });

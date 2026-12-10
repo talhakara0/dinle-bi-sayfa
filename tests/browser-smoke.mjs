@@ -34,7 +34,11 @@ try {
   }
 
   await openExample();
+  assert.equal(await page.locator('#facing-leaf').isHidden(), true);
+  await page.getByRole('button', { name: 'Çift sayfa' }).click();
   await page.waitForFunction(() => document.querySelector('#facing-text').textContent.includes('Balıkçı'));
+  await page.getByRole('button', { name: 'Tek sayfa' }).click();
+  await page.locator('#facing-leaf').waitFor({ state: 'hidden' });
   assert.match(await page.locator('#page-text').innerText(), /Güneş/);
   await page.locator('#play').click();
   await page.waitForSelector('#page-text .spoken', { timeout: 90_000 });

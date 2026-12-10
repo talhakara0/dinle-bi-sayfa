@@ -3,15 +3,25 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#4d2b17">
+    <meta name="theme-color" content="#e7ddcb">
     <meta name="description" content="PDF kitaplarını cihazında Türkçe sesle dinle.">
     <title>Dinle Bi’ Sayfa · Türkçe PDF Okuyucu</title>
   </head>
   <body>
+    <div class="app-shell">
     <header class="topbar">
       <div class="brand"><span class="sound-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Dinle Bi’ Sayfa</div>
-      <div class="top-note"><span></span> Cihazında çalışır</div>
-      <button class="button neutral compact" id="replace" type="button" hidden>Başka PDF aç</button>
+      <div class="header-tools">
+        <div class="pagination" id="pagination" hidden>
+          <button class="button neutral icon" type="button" id="previous" aria-label="Önceki sayfa">‹</button>
+          <label class="sr-only" for="page-input">Sayfa numarası</label>
+          <input id="page-input" type="number" min="1" step="1" inputmode="numeric">
+          <span id="page-total"></span>
+          <button class="button neutral icon" type="button" id="next" aria-label="Sonraki sayfa">›</button>
+        </div>
+        <div class="top-note"><span></span> Cihazında çalışır</div>
+        <button class="button neutral compact" id="replace" type="button" hidden>Başka PDF aç</button>
+      </div>
     </header>
     <main>
       <section class="welcome" id="welcome" aria-labelledby="welcome-title">
@@ -29,43 +39,36 @@
       <input id="file" type="file" accept="application/pdf,.pdf" hidden>
       <p id="file-status" class="file-status" role="status" hidden></p>
       <section id="reader" class="reader" aria-label="PDF okuyucu" hidden>
-        <aside class="book-rail" aria-label="Kitap araçları">
-          <div class="rail-brand">
-            <div class="open-book-mark" aria-hidden="true"></div>
-            <p>Dinle Bi’ Sayfa</p>
-          </div>
-          <div class="rail-actions">
-            <button class="button rail-button" id="view-notes" type="button">
-              <span aria-hidden="true">✎</span> Notlarım <span id="note-count">0</span>
-            </button>
-            <button class="button rail-button" id="download-book" type="button">
-              <span aria-hidden="true">↓</span> <span id="download-book-label">Kitabı WAV indir</span>
-            </button>
-          </div>
-          <p id="download-status" role="status" hidden></p>
-        </aside>
         <div class="reader-deck">
-          <div class="reader-heading">
-            <h1 id="filename"></h1>
-            <div class="pagination">
-              <button class="button neutral icon" type="button" id="previous" aria-label="Önceki sayfa">‹</button>
-              <label class="sr-only" for="page-input">Sayfa numarası</label>
-              <input id="page-input" type="number" min="1" step="1" inputmode="numeric">
-              <span id="page-total"></span>
-              <button class="button neutral icon" type="button" id="next" aria-label="Sonraki sayfa">›</button>
-            </div>
-            <button class="button neutral compact" id="view-mode" type="button" aria-pressed="false">PDF görünümü</button>
-          </div>
           <div class="workspace">
+            <aside class="book-rail" aria-label="Kitap araçları">
+              <div class="rail-brand">
+                <h1 id="filename"></h1>
+                <p id="book-details"></p>
+              </div>
+              <div class="rail-actions">
+                <button class="button neutral compact rail-button" id="view-notes" type="button">
+                  Notlarım <span id="note-count">0</span>
+                </button>
+                <button class="button neutral compact rail-button" id="download-book" type="button">
+                  <span aria-hidden="true">↓</span> <span id="download-book-label">Kitabı WAV indir</span>
+                </button>
+              </div>
+              <p id="download-status" role="status" hidden></p>
+            </aside>
             <div class="reading-surface" id="reading-surface">
+              <div class="reading-toolbar">
+                <button class="text-button compact" id="spread-toggle" aria-pressed="false" type="button">Çift sayfa</button>
+                <button class="text-button compact" id="view-mode" type="button" aria-pressed="false">PDF görünümü</button>
+              </div>
               <div class="sheet" id="sheet" hidden><canvas id="page-canvas" aria-label="PDF sayfası önizlemesi"></canvas></div>
               <div class="spread" id="spread" role="region" aria-label="Açık kitap" tabindex="0">
                 <article class="book-leaf active-leaf" id="active-leaf">
-                  <p class="folio" id="active-folio"></p>
+                  <div class="folio"><span>Kitap sayfası</span><span id="active-folio"></span></div>
                   <div class="leaf-text" id="page-text"></div>
                 </article>
                 <article class="book-leaf facing-leaf" id="facing-leaf" hidden>
-                  <button class="folio text-button" id="facing-folio" type="button"></button>
+                  <div class="folio"><span>Karşı sayfa</span><button class="text-button" id="facing-folio" type="button"></button></div>
                   <div class="leaf-text" id="facing-text"></div>
                 </article>
               </div>
@@ -140,6 +143,7 @@
         <audio id="note-audio" controls aria-label="Kaydedilen sesli not" hidden></audio>
       </dialog>
     </main>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

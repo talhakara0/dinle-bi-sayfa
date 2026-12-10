@@ -7,7 +7,7 @@ modeli bilgisayarında üretir.
 ## Neler yapabilirsin?
 
 - PDF dosyası açabilir veya uygulamadaki iki sayfalık örnekle başlayabilirsin.
-- Masaüstünde çift yapraklı kitap görünümünde, dar ekranda tek sayfada okuyabilirsin. **PDF görünümü** ile özgün sayfayı açabilirsin.
+- Keten tasarımı tek sayfayla açılır. Geniş ekranda **Çift sayfa** ile yan yana okuyabilir, **PDF görünümü** ile özgün sayfayı açabilirsin.
 - Okunan kelimeyi sayfada takip edebilir, okumayı duraklatabilir ve hızı değiştirebilirsin.
 - Dinlenen bölümü ya da metin içeren sayfaların tamamını tek bir WAV dosyası olarak indirebilirsin.
 - **Not al** ile sesi duraklatabilir, o anda okunan cümleye yazılı not veya mikrofon kaydı ekleyebilirsin. **Notlarım** listesi notlarını bir arada gösterir ve kaldığın yerden dinlemeye döndürür.

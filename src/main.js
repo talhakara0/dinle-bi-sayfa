@@ -23,6 +23,7 @@ const ids = [
   'view-mode', 'reading-surface', 'spread', 'active-leaf', 'active-folio',
   'facing-leaf', 'facing-folio', 'facing-text',
   'player-title', 'player-page', 'volume',
+  'pagination', 'book-details', 'spread-toggle',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -44,6 +45,7 @@ let notes = [];
 let draft;
 let recording;
 let showOriginal = false;
+let showSpread = false;
 let pageTurn;
 const pageCache = new Map();
 
@@ -237,11 +239,17 @@ async function renderOriginal(page) {
   }
 }
 
+function singlePageMode() {
+  return !showSpread || narrow.matches || showOriginal;
+}
+
 function updateSpread() {
   if (!book) return;
-  const { facing } = openSpread(pageNumber, book.numPages, narrow.matches || showOriginal);
+  const { facing } = openSpread(pageNumber, book.numPages, singlePageMode());
   const version = renderVersion;
+  ui['spread-toggle'].hidden = narrow.matches || showOriginal || book.numPages < 2;
   ui['facing-leaf'].hidden = facing === null;
+  ui['reading-surface'].classList.toggle('two-pages', facing !== null);
   ui.spread.classList.toggle('single-page', facing === null);
   ui.spread.prepend(ui[facing !== null && facing < pageNumber ? 'facing-leaf' : 'active-leaf']);
   ui['facing-text'].replaceChildren();
@@ -348,11 +356,13 @@ async function openBook(data, name) {
     book = loaded;
     pageCache.clear();
     ui.filename.textContent = name.replace(/\.pdf$/iu, '');
+    setStatus(ui['book-details'], `PDF · ${loaded.numPages} sayfa`);
     setStatus(ui['player-title'], ui.filename.textContent);
     ui['page-input'].max = loaded.numPages;
     ui.welcome.hidden = true;
     ui.reader.hidden = false;
     ui.replace.hidden = false;
+    ui.pagination.hidden = false;
     setFileStatus('');
     const firstPage = showPage(1);
     if (oldBook) void oldBook.loadingTask.destroy().catch(() => {});
@@ -842,7 +852,7 @@ ui['notes-dialog'].addEventListener('close', () => showVoice(ui['note-audio']));
 narrow.addEventListener('change', updateSpread);
 ui.spread.addEventListener('keydown', (event) => {
   if (event.target !== ui.spread || !book) return;
-  const spread = openSpread(pageNumber, book.numPages, narrow.matches || showOriginal);
+  const spread = openSpread(pageNumber, book.numPages, singlePageMode());
   const target = {
     ArrowLeft: pageNumber - 1,
     ArrowRight: pageNumber + 1,
@@ -852,6 +862,12 @@ ui.spread.addEventListener('keydown', (event) => {
   if (target == null) return;
   event.preventDefault();
   if (target >= 1 && target <= book.numPages) navigate(target);
+});
+ui['spread-toggle'].addEventListener('click', () => {
+  showSpread = !showSpread;
+  ui['spread-toggle'].setAttribute('aria-pressed', showSpread);
+  ui['spread-toggle'].textContent = showSpread ? 'Tek sayfa' : 'Çift sayfa';
+  updateSpread();
 });
 ui['view-mode'].addEventListener('click', () => {
   showOriginal = !showOriginal;

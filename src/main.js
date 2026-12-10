@@ -1,4 +1,3 @@
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './style.css';
 import { alignTimings, tokenize, wordAt } from './word-timing.js';
@@ -14,7 +13,17 @@ import { chapterDownloads } from './chapter-downloads.js';
 import { SAMPLE_RATE } from './narration-index.js';
 import { prepareWavePart } from './wav-download.js';
 
-GlobalWorkerOptions.workerSrc = workerUrl;
+let pdfEngine;
+function loadPdfEngine() {
+  pdfEngine ??= import('pdfjs-dist').then(({ getDocument, GlobalWorkerOptions }) => {
+    GlobalWorkerOptions.workerSrc = workerUrl;
+    return getDocument;
+  }).catch((error) => {
+    pdfEngine = undefined;
+    throw error;
+  });
+  return pdfEngine;
+}
 
 const ids = [
   'welcome', 'drop', 'choose', 'replace', 'example', 'file', 'file-status',
@@ -47,7 +56,9 @@ let pageNumber = 1;
 let visiblePage;
 let renderVersion = 0;
 let canvasVersion = 0;
+let canvasTask;
 let loadVersion = 0;
+let pendingLoad;
 let run;
 let position = { page: 1, part: 0, offset: 0 };
 let timeline;
@@ -232,6 +243,7 @@ function textBlocks(parts) {
 
 async function renderOriginal(page) {
   const version = ++canvasVersion;
+  canvasTask?.cancel();
   try {
     const base = page.getViewport({ scale: 1 });
     const width = Math.min(ui.sheet.clientWidth, 1000);
@@ -242,12 +254,14 @@ async function renderOriginal(page) {
     canvas.setAttribute('aria-label', `${page.pageNumber}. PDF sayfası önizlemesi`);
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
-    await page.render({ canvas, viewport }).promise;
+    const task = page.render({ canvas, viewport });
+    canvasTask = task;
+    await task.promise;
     if (version !== canvasVersion) return;
     ui['page-canvas'].replaceWith(canvas);
     ui['page-canvas'] = canvas;
   } catch (error) {
-    if (version === canvasVersion) {
+    if (error?.name !== 'RenderingCancelledException' && version === canvasVersion) {
       console.error('PDF önizlemesi oluşturulamadı.', error);
       setStatus(ui['player-status'], 'PDF önizlemesi açılamadı.');
     }
@@ -286,6 +300,8 @@ async function showPage(number) {
   const from = pageNumber;
   const version = ++renderVersion;
   canvasVersion += 1;
+  canvasTask?.cancel();
+  canvasTask = undefined;
   pageNumber = number;
   visiblePage = undefined;
   ui['page-input'].value = number;
@@ -327,13 +343,15 @@ async function showPage(number) {
 
 async function openBook(data, name) {
   const version = ++loadVersion;
+  if (pendingLoad) void pendingLoad.destroy().catch(() => {});
+  pendingLoad = undefined;
   stopReading();
   setFileStatus('PDF açılıyor…');
   let task;
   try {
-    const bytes = await data();
-    const key = await pdfKey(bytes);
+    const [getDocument, bytes] = await Promise.all([loadPdfEngine(), data()]);
     if (version !== loadVersion) return;
+    const keyPending = pdfKey(bytes);
     task = getDocument({
       data: bytes,
       cMapUrl: '/pdf-assets/cmaps/',
@@ -342,19 +360,16 @@ async function openBook(data, name) {
       iccUrl: '/pdf-assets/iccs/',
       isEvalSupported: false,
     });
-    const loaded = await task.promise;
+    pendingLoad = task;
+    const [loaded, key] = await Promise.all([task.promise, keyPending]);
     if (version !== loadVersion) {
       await task.destroy();
       return;
     }
     const oldBook = book;
-    let stored = [];
-    let storageWarning = '';
-    try {
-      stored = await loadNotes(key);
-    } catch {
-      storageWarning = 'Tarayıcıdaki notlar açılamadı.';
-    }
+    const notesPending = loadNotes(key).then((stored) => ({ stored, warning: '' }), () => ({
+      stored: [], warning: 'Tarayıcıdaki notlar açılamadı.',
+    }));
     let firstReadablePage;
     for (let number = 1; number <= loaded.numPages && version === loadVersion; number += 1) {
       const result = await readPdfPage(loaded, number).catch(() => undefined);
@@ -374,11 +389,19 @@ async function openBook(data, name) {
     latestClip = undefined;
     ui['download-clip'].disabled = true;
     bookId = key;
-    notes = stored;
-    setStatus(ui['notes-status'], storageWarning);
-    ui['notes-status'].hidden = !storageWarning;
-    renderNotes();
+    notes = [];
+    setStatus(ui['note-count'], 0);
+    ui['view-notes'].disabled = ui['add-note'].disabled = true;
+    void notesPending.then(({ stored, warning }) => {
+      if (book !== loaded) return;
+      notes = stored;
+      setStatus(ui['note-count'], notes.length);
+      setStatus(ui['notes-status'], warning);
+      ui['notes-status'].hidden = !warning;
+      ui['view-notes'].disabled = ui['add-note'].disabled = false;
+    });
     book = loaded;
+    pendingLoad = undefined;
     const startPage = firstReadablePage?.number ?? 1;
     position = { page: startPage, part: 0, offset: 0 };
     pageCache.clear();
@@ -402,6 +425,8 @@ async function openBook(data, name) {
     setFileStatus(error?.name === 'PasswordException'
       ? 'Bu PDF şifreli. Kilidi açılmış bir PDF seç.'
       : 'PDF açılamadı. Geçerli bir PDF dosyası seçip tekrar dene.');
+  } finally {
+    if (pendingLoad === task) pendingLoad = undefined;
   }
 }
 
@@ -1129,7 +1154,10 @@ ui['chapter-export-cancel'].addEventListener('click', () => exportState?.control
 ui['add-note'].addEventListener('click', openNoteEditor);
 ui['close-editor'].addEventListener('click', () => ui['note-editor'].close());
 ui['note-form'].addEventListener('submit', saveNote);
-ui['view-notes'].addEventListener('click', () => ui['notes-dialog'].showModal());
+ui['view-notes'].addEventListener('click', () => {
+  renderNotes();
+  ui['notes-dialog'].showModal();
+});
 ui['view-chapters'].addEventListener('click', openChapters);
 ui['chapters-dialog'].addEventListener('close', () => {
   chapterObserver?.disconnect();
@@ -1187,4 +1215,9 @@ ui['view-mode'].addEventListener('click', () => {
   ui['reading-surface'].classList.toggle('source-view', showOriginal);
   updateSpread();
   if (showOriginal && visiblePage) void renderOriginal(visiblePage.page);
+  if (!showOriginal) {
+    canvasVersion += 1;
+    canvasTask?.cancel();
+    canvasTask = undefined;
+  }
 });

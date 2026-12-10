@@ -7,6 +7,7 @@ import { noteContext } from './note-context.js';
 import { loadNotes, pdfKey, saveBookNote } from './note-store.js';
 import { recordVoice, releaseMicrophone } from './voice-note.js';
 import { openSpread } from './book-spread.js';
+import { readPdfPage } from './pdf-pages.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -27,7 +28,6 @@ const ids = [
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
-const sentenceSplitter = new Intl.Segmenter('tr', { granularity: 'sentence' });
 const narrow = matchMedia('(max-width: 780px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -102,89 +102,9 @@ function downloadFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function splitPage(items, number) {
-  const lines = [];
-  let line = '';
-  let baseline = 0;
-  let height = 0;
-  for (const item of items) {
-    if (!('str' in item)) continue;
-    if (item.str.trim()) {
-      if (!line.trim()) baseline = item.transform[5];
-      height = Math.max(height, item.height);
-    }
-    line += item.str;
-    if (item.hasEOL) {
-      if (line.trim()) lines.push({ text: line.trim(), baseline, height });
-      line = '';
-      height = 0;
-    }
-  }
-  if (line.trim()) lines.push({ text: line.trim(), baseline, height });
-
-  // A page number printed alone at the edge is not narration.
-  if (lines[0]?.text === String(number)) lines.shift();
-  if (lines.at(-1)?.text === String(number)) lines.pop();
-
-  const paragraphs = [];
-  let paragraph = '';
-  let previous;
-  for (const current of lines) {
-    if (previous && previous.height && current.height) {
-      const gap = previous.baseline - current.baseline;
-      const startsParagraph = gap > 2.25 * Math.max(previous.height, current.height);
-      const followsHeading = previous.height > 1.3 * current.height && gap > previous.height;
-      if (startsParagraph || followsHeading) {
-        paragraphs.push(paragraph);
-        paragraph = '';
-      }
-    }
-    paragraph += (paragraph ? '\n' : '') + current.text;
-    previous = current;
-  }
-  if (paragraph) paragraphs.push(paragraph);
-  return paragraphs.flatMap(splitParagraph);
-}
-
-function splitParagraph(paragraph) {
-  const text = paragraph
-    .replace(/\u00ad/gu, '')
-    .replace(/(\p{L})-\n(?=\p{Ll})/gu, '$1')
-    .replace(/\s+/gu, ' ')
-    .trim();
-  const parts = [];
-  let current = '';
-  for (const { segment } of sentenceSplitter.segment(text)) {
-    if (current && current.length + segment.length > 480) {
-      parts.push(current.trim());
-      current = '';
-    }
-    for (const word of segment.trim().split(/\s+/u)) {
-      if (current && current.length + word.length + 1 > 480) {
-        parts.push(current.trim());
-        current = '';
-      }
-      // A malformed PDF may contain a long token with no spaces.
-      if (word.length > 480) {
-        if (current) parts.push(current.trim());
-        const pieces = Array.from(word);
-        while (pieces.length > 240) parts.push(pieces.splice(0, 240).join(''));
-        current = pieces.join('') + ' ';
-      } else {
-        current += word + ' ';
-      }
-    }
-  }
-  if (current) parts.push(current.trim());
-  return parts;
-}
-
 function getPage(number) {
   if (!pageCache.has(number)) {
-    const entry = book.getPage(number).then(async (page) => {
-      const { items } = await page.getTextContent();
-      return { page, parts: splitPage(items, number) };
-    });
+    const entry = readPdfPage(book, number);
     pageCache.set(number, entry);
     entry.catch(() => {
       if (pageCache.get(number) === entry) pageCache.delete(number);

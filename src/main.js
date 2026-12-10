@@ -448,7 +448,7 @@ function followingPart(source, number, parts, index, signal) {
   return next;
 }
 
-async function playFromPage(firstIndex = 0) {
+async function playFromPage(firstIndex = 0, startAt = 0) {
   if (!visiblePage?.parts.length) return;
   const source = book;
   stopReading();
@@ -489,6 +489,10 @@ async function playFromPage(firstIndex = 0) {
       try {
         audio.src = objectUrl;
         audio.playbackRate = Number(ui.speed.value);
+        if (startAt > 0) {
+          audio.currentTime = startAt;
+          startAt = 0;
+        }
         session.active = true;
         if (paragraph) stopFollowing = followWords(paragraph, ranges);
         const ended = waitForAudio(signal);
@@ -569,8 +573,21 @@ function renderNotes() {
     const body = document.createElement('p');
     body.textContent = note.body;
     item.append(body);
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'text-button';
+    jump.textContent = note.part === undefined ? 'Sayfaya git' : 'Buradan dinle';
+    jump.addEventListener('click', () => void openNotePosition(note));
+    item.append(jump);
     return item;
   }));
+}
+
+async function openNotePosition(note) {
+  ui['notes-dialog'].close();
+  stopReading();
+  const target = note.page === pageNumber && visiblePage ? visiblePage : await showPage(note.page);
+  if (note.part !== undefined && target?.parts[note.part]) void playFromPage(note.part, note.time);
 }
 
 function openNoteEditor() {

@@ -1,4 +1,6 @@
+import base64
 import io
+import json
 import logging
 import os
 import wave
@@ -44,14 +46,21 @@ def speech(payload: SpeechRequest, request: Request) -> Response:
         raise HTTPException(status_code=403)
 
     try:
-        wav = synthesize(payload.text)
+        wav, timings = synthesize(payload.text)
     except Exception:
         logger.exception("Yerel ses üretimi başarısız")
         raise HTTPException(status_code=503, detail="Ses üretilemedi.") from None
-    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    encoded_timings = base64.b64encode(
+        json.dumps(timings, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+    return Response(
+        wav,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store", "X-Word-Timings": encoded_timings},
+    )
 
 
-def synthesize(text: str) -> bytes:
+def synthesize(text: str) -> tuple[bytes, list[tuple[str, int, int]]]:
     global voice
     import numpy as np
 
@@ -74,7 +83,8 @@ def synthesize(text: str) -> bytes:
         wav.setsampwidth(2)
         wav.setframerate(result.sample_rate)
         wav.writeframes(samples.tobytes())
-    return output.getvalue()
+    timings = [(word.text, round(word.start * 1000), round(word.end * 1000)) for word in result.words]
+    return output.getvalue(), timings
 
 
 app.mount("/", StaticFiles(directory=ROOT / "dist", html=True), name="frontend")

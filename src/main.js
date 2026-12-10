@@ -22,6 +22,7 @@ const ids = [
   'record-note', 'remove-recording', 'recording-preview', 'recording-status', 'note-audio',
   'view-mode', 'reading-surface', 'spread', 'active-leaf', 'active-folio',
   'facing-leaf', 'facing-folio', 'facing-text',
+  'player-title', 'player-page', 'volume',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -264,6 +265,7 @@ async function showPage(number) {
   ui['page-input'].value = number;
   ui['page-total'].textContent = `/ ${book.numPages}`;
   ui['active-folio'].textContent = number;
+  setStatus(ui['player-page'], `Sayfa ${number} · Türkçe`);
   ui.previous.disabled = number === 1;
   ui.next.disabled = number === book.numPages;
   ui['page-text'].replaceChildren();
@@ -335,6 +337,7 @@ async function openBook(data, name) {
     book = loaded;
     pageCache.clear();
     ui.filename.textContent = name.replace(/\.pdf$/iu, '');
+    setStatus(ui['player-title'], ui.filename.textContent);
     ui['page-input'].max = loaded.numPages;
     ui.welcome.hidden = true;
     ui.reader.hidden = false;
@@ -785,6 +788,7 @@ ui.reset.addEventListener('click', () => {
   if (visiblePage?.parts.length) void playFromPage();
 });
 ui.speed.addEventListener('change', () => { audio.playbackRate = Number(ui.speed.value); });
+ui.volume.addEventListener('input', () => { audio.volume = Number(ui.volume.value); });
 for (const event of ['loadedmetadata', 'durationchange', 'timeupdate', 'seeking']) {
   audio.addEventListener(event, updateTimeline);
 }

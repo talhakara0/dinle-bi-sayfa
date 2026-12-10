@@ -4,6 +4,7 @@ import './style.css';
 import { alignTimings, tokenize, wordAt } from './word-timing.js';
 import { WaveExport } from './wave.js';
 import { noteContext } from './note-context.js';
+import { loadNotes, pdfKey, saveBookNote } from './note-store.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -15,13 +16,14 @@ const ids = [
   'elapsed', 'seek', 'duration',
   'add-note', 'view-notes', 'note-count', 'note-editor', 'note-form', 'close-editor',
   'note-location', 'note-quote', 'note-body', 'note-error', 'save-note',
-  'notes-dialog', 'notes-empty', 'notes-list',
+  'notes-dialog', 'notes-empty', 'notes-list', 'notes-status',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
 const sentenceSplitter = new Intl.Segmenter('tr', { granularity: 'sentence' });
 
 let book;
+let bookId;
 let pageNumber = 1;
 let visiblePage;
 let renderVersion = 0;
@@ -240,6 +242,7 @@ async function openBook(data, name) {
   let task;
   try {
     const bytes = await data();
+    const key = await pdfKey(bytes);
     if (version !== loadVersion) return;
     task = getDocument({
       data: bytes,
@@ -255,11 +258,25 @@ async function openBook(data, name) {
       return;
     }
     const oldBook = book;
+    let stored = [];
+    let storageWarning = '';
+    try {
+      stored = await loadNotes(key);
+    } catch {
+      storageWarning = 'Tarayıcıdaki notlar açılamadı.';
+    }
+    if (version !== loadVersion) {
+      await task.destroy();
+      return;
+    }
     stopReading();
     exportJob?.abort();
     latestClip = undefined;
     ui['download-clip'].disabled = true;
-    notes = [];
+    bookId = key;
+    notes = stored;
+    setStatus(ui['notes-status'], storageWarning);
+    ui['notes-status'].hidden = !storageWarning;
     renderNotes();
     book = loaded;
     pageCache.clear();
@@ -568,18 +585,28 @@ function openNoteEditor() {
   ui['note-editor'].showModal();
 }
 
-function saveNote(event) {
+async function saveNote(event) {
   event.preventDefault();
-  if (!draft) return;
+  if (!draft || ui['save-note'].disabled) return;
   const body = ui['note-body'].value.trim();
   if (!body) {
     setStatus(ui['note-error'], 'Notunu yaz.');
     return;
   }
-  notes.push({ ...draft, body });
-  renderNotes();
-  ui['note-editor'].close();
-  draft = undefined;
+  const note = { ...draft, body, book: bookId, id: crypto.randomUUID(), created: Date.now() };
+  ui['save-note'].disabled = true;
+  try {
+    await saveBookNote(note);
+    if (note.book !== bookId) return;
+    notes.push(note);
+    renderNotes();
+    ui['note-editor'].close();
+    draft = undefined;
+  } catch {
+    setStatus(ui['note-error'], 'Not kaydedilemedi. Tarayıcıdaki depolama ayarını kontrol et.');
+  } finally {
+    ui['save-note'].disabled = false;
+  }
 }
 
 for (const button of [ui.choose, ui.replace]) {

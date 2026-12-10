@@ -1,6 +1,7 @@
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './style.css';
+import { alignTimings, tokenize, wordAt } from './word-timing.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -169,7 +170,13 @@ async function showPage(number) {
     ui['page-canvas'] = canvas;
     const blocks = result.parts.map((part) => {
       const paragraph = document.createElement('p');
-      paragraph.textContent = part;
+      paragraph.append(...tokenize(part).map((token, index) => {
+        if (!token.word) return document.createTextNode(token.text);
+        const word = document.createElement('span');
+        word.dataset.token = index;
+        word.textContent = token.text;
+        return word;
+      }));
       return paragraph;
     });
     ui['page-text'].replaceChildren(...blocks);
@@ -252,13 +259,35 @@ function queuedAudio(part, signal) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text: part }),
     signal,
-  }).then((response) => {
+  }).then(async (response) => {
     if (!response.ok) throw new Error('Ses hazırlanamadı. Tekrar denemek için Dinle’ye bas.');
-    return response.blob();
+    const header = response.headers.get('X-Word-Timings');
+    const timings = header ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(header), (letter) => letter.charCodeAt(0)))) : [];
+    return { blob: await response.blob(), timings };
   });
   // Preloaded requests may finish or abort before the player awaits them.
   pending.catch(() => {});
   return pending;
+}
+
+function followWords(paragraph, ranges) {
+  let frame;
+  let highlighted;
+  const draw = () => {
+    const current = wordAt(ranges, audio.currentTime * 1000);
+    const next = current ? paragraph.querySelector(`[data-token="${current.token}"]`) : null;
+    if (next !== highlighted) {
+      highlighted?.classList.remove('spoken');
+      next?.classList.add('spoken');
+      highlighted = next;
+    }
+    frame = requestAnimationFrame(draw);
+  };
+  draw();
+  return () => {
+    cancelAnimationFrame(frame);
+    highlighted?.classList.remove('spoken');
+  };
 }
 
 function waitForResume(session) {
@@ -343,21 +372,27 @@ async function playFromPage(firstIndex = 0) {
         signal.throwIfAborted();
       }
       setStatus(ui['player-status'], `${entry.number}. sayfanın sesi hazırlanıyor…`);
-      const clip = await entry.clip;
+      const { blob, timings } = await entry.clip;
       await waitForResume(session);
       signal.throwIfAborted();
 
-      const objectUrl = URL.createObjectURL(clip);
+      const objectUrl = URL.createObjectURL(blob);
       const paragraph = ui['page-text'].children[entry.index];
+      const text = visiblePage.parts[entry.index];
+      const tokens = tokenize(text);
+      const ranges = alignTimings(tokens, timings);
+      session.cue = { text, tokens, ranges, index: entry.index };
       paragraph?.classList.add('current');
       if (paragraph) {
-        const text = ui['page-text'];
-        text.scrollTop += paragraph.getBoundingClientRect().top - text.getBoundingClientRect().top;
+        const transcript = ui['page-text'];
+        transcript.scrollTop += paragraph.getBoundingClientRect().top - transcript.getBoundingClientRect().top;
       }
+      let stopFollowing;
       try {
         audio.src = objectUrl;
         audio.playbackRate = Number(ui.speed.value);
         session.active = true;
+        if (paragraph) stopFollowing = followWords(paragraph, ranges);
         const ended = waitForAudio(signal);
         ended.catch(() => {});
         try {
@@ -375,6 +410,7 @@ async function playFromPage(firstIndex = 0) {
         entry = await next;
       } finally {
         session.active = false;
+        stopFollowing?.();
         paragraph?.classList.remove('current');
         URL.revokeObjectURL(objectUrl);
       }

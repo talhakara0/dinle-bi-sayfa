@@ -13,6 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from narration_emphasis import emphasize_audio, prepare_narration
+
 ROOT = Path(__file__).resolve().parent
 os.environ["XDG_CACHE_HOME"] = str(ROOT / ".cache")
 os.environ.setdefault("HF_HOME", str(ROOT / ".cache" / "huggingface"))
@@ -103,7 +105,8 @@ def plan_sample_counts(texts: list[str]) -> list[int]:
     model = get_voice()
     # The pinned EMA release exposes its exact sample plan before vocoding.
     # Use the same chunks, speed, seed and pause rounding as a WAV request.
-    groups = [model._pieces(text, 1.0, 0) for text in texts]
+    spoken = [prepare_narration(text, model._frontend)[0] for text in texts]
+    groups = [model._pieces(text, 1.0, 0) for text in spoken]
     engine = model._engine
     pieces = sorted((piece for group in groups for piece in group), key=lambda piece: piece.letters)
     for batch in batches(pieces, 8):
@@ -116,10 +119,12 @@ def synthesize(text: str) -> tuple[bytes, list[tuple[str, int, int]], int]:
     import numpy as np
 
     model = get_voice()
+    spoken, emphasized = prepare_narration(text, model._frontend)
     with speech_lock:
-        result = model.say(text, seed=0)
+        result = model.say(spoken, seed=0)
 
-    samples = (np.clip(result.audio, -1, 1) * 32767).astype("<i2")
+    audio = emphasize_audio(result.audio, result.sample_rate, result.words, spoken, emphasized)
+    samples = (np.clip(audio, -1, 1) * 32767).astype("<i2")
     if not samples.size:
         raise ValueError("Ses modeli boş çıktı üretti.")
     output = io.BytesIO()

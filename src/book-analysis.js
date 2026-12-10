@@ -3,7 +3,7 @@ import { estimateSamples, NarrationIndex, SAMPLE_RATE } from './narration-index.
 import { readPdfPage } from './pdf-pages.js';
 
 // The cache key tracks the pinned voice and the PDF text segmentation.
-const CACHE_PREFIX = 'dinle:sure:ema-1.1.2:v1:';
+const CACHE_PREFIX = 'dinle:sure:ema-1.1.2:v4:';
 const PDF_BATCH = 4;
 const SPEECH_BATCH = 32;
 

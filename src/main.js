@@ -260,11 +260,20 @@ async function openBook(data, name) {
     } catch {
       storageWarning = 'Tarayıcıdaki notlar açılamadı.';
     }
+    let firstReadablePage;
+    for (let number = 1; number <= loaded.numPages && version === loadVersion; number += 1) {
+      const result = await readPdfPage(loaded, number).catch(() => undefined);
+      if (result?.parts.length) {
+        firstReadablePage = { number, result };
+        break;
+      }
+    }
     if (version !== loadVersion) {
       await task.destroy();
       return;
     }
     stopReading();
+
     exportJob?.abort();
     latestClip = undefined;
     ui['download-clip'].disabled = true;
@@ -274,7 +283,9 @@ async function openBook(data, name) {
     ui['notes-status'].hidden = !storageWarning;
     renderNotes();
     book = loaded;
+    const startPage = firstReadablePage?.number ?? 1;
     pageCache.clear();
+    if (firstReadablePage) pageCache.set(startPage, Promise.resolve(firstReadablePage.result));
     ui.filename.textContent = name.replace(/\.pdf$/iu, '');
     setStatus(ui['book-details'], `PDF · ${loaded.numPages} sayfa`);
     setStatus(ui['player-title'], ui.filename.textContent);
@@ -284,7 +295,7 @@ async function openBook(data, name) {
     ui.replace.hidden = false;
     ui.pagination.hidden = false;
     setFileStatus('');
-    const firstPage = showPage(1);
+    const firstPage = showPage(startPage);
     if (oldBook) void oldBook.loadingTask.destroy().catch(() => {});
     await firstPage;
   } catch (error) {

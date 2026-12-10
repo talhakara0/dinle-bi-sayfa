@@ -32,8 +32,8 @@ uv pip install -r requirements.txt
 ./baslat.sh
 ```
 
-Tarayıcıda [uygulamayı aç](http://127.0.0.1:8765). Bir PDF seç veya **Örnek PDF
-ile dene** düğmesini kullan. İstediğin sayfaya gelip **Dinle**’ye bas. İlk
+Tarayıcıda [uygulamayı aç](http://127.0.0.1:8765). Bir PDF seç veya **Örnek PDF’yi
+aç** düğmesini kullan. İstediğin sayfaya gelip **Dinle**’ye bas. İlk
 dinlemede modeli indirmek için internet bağlantısı gerekir.
 
 ## PDF, notlar ve ses

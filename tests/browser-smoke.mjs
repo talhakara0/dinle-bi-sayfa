@@ -18,7 +18,7 @@ try {
 
   async function openExample() {
     await page.goto(url);
-    await page.getByRole('button', { name: 'Örnek PDF ile dene' }).click();
+    await page.getByRole('button', { name: 'Örnek PDF’yi aç' }).click();
     await page.waitForSelector('#play:enabled');
   }
 

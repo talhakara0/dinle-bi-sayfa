@@ -82,25 +82,30 @@ button:disabled { cursor: default; opacity: .44; }
 .text-button { border: 0; color: var(--accent-hover); background: transparent; padding: .35rem .3rem; text-decoration: underline; text-underline-offset: .22em; }
 .text-button:hover:enabled { color: #202719; }
 
-.welcome {
-  display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,.75fr); align-items: center;
-  gap: clamp(1rem, 5vw, 4rem); padding: clamp(2.6rem, 9vh, 7rem) clamp(.4rem, 4vw, 3.5rem);
+.app-shell:has(.welcome:not([hidden])) { padding-bottom: 1.05rem; }
+.morning {
+  display: grid; justify-items: end; align-items: stretch; min-height: 30rem;
+  padding: 1.35rem; margin-top: .85rem; border: 1px solid #d4c7aa; border-radius: .37rem;
+  background: url('/sabah-isigi.webp') center 56% / cover, #e6dbc1;
 }
-.welcome h1 { margin: 0; font: 400 clamp(2.8rem, 6vw, 5.3rem)/.98 Georgia, serif; letter-spacing: -.075em; }
-.welcome h1 em { color: var(--accent); }
-.welcome-copy > p { color: var(--muted); margin: 1.2rem 0 0; line-height: 1.5; max-width: 23rem; }
-.drop {
-  background: #f4efe3; border: 1px dashed #a4987f; border-radius: .65rem;
-  padding: 1.55rem .8rem 1.08rem; display: grid; justify-items: center; gap: .42rem;
+.morning.dragging { outline: 2px solid var(--accent); outline-offset: 3px; }
+.morning-panel {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  width: min(100%, 21.6rem); padding: 2rem clamp(1.3rem, 3.3vw, 2.7rem);
+  background: #35412df2; color: #fffae9; border: 1px solid #aeae8c76; border-radius: .36rem;
+  box-shadow: 0 .5rem 1.6rem #312e2149;
 }
-.drop.dragging { background: #ebedd4; border-color: var(--accent); }
-.drop p { margin: .18rem 0 .4rem; font-weight: 650; }
-.book-mark {
-  width: 1.85rem; height: 2.25rem; border: 1.5px solid var(--accent); border-radius: .18rem .35rem .35rem .18rem;
-  display: grid; align-content: center; gap: .22rem; padding: 0 .3rem 0 .42rem; box-shadow: inset .2rem 0 #dce1c5;
+.morning h1 {
+  margin: 0; font: 400 clamp(2.6rem, 5.3vw, 4.65rem)/1.04 Georgia, serif;
+  letter-spacing: -.056em;
 }
-.book-mark i { border-top: 1px solid var(--accent); }
-.book-mark i:last-child { width: 65%; }
+.morning h1 em { color: #d6deb9; }
+.morning p { color: #eae5d3; margin: .85rem 0 1.15rem; font-size: .85rem; line-height: 1.5; }
+.morning .primary { background: #f8f0dc; color: #303e27; border-color: #f8f0dc; font-size: .83rem; }
+.morning .primary:hover:enabled { background: #fff9eb; }
+.morning .primary span { margin-left: .4rem; }
+.morning .text-button { color: #fff4df; margin-top: .63rem; font-size: .84rem; }
+.morning button:focus-visible { outline-color: #fff2cd; }
 .file-status { margin: 1rem auto; text-align: center; color: #713b2b; }
 
 .reader-deck { min-width: 0; }
@@ -191,6 +196,7 @@ dialog audio { width: 100%; margin-top: .55rem; }
 
 @media (max-width: 780px) {
   body { padding: .85rem .62rem; }
+  .morning { min-height: 25rem; }
   .workspace { grid-template-columns: minmax(0,1fr); }
   .book-rail {
     display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .5rem .8rem;
@@ -221,6 +227,10 @@ dialog audio { width: 100%; margin-top: .55rem; }
   .player-tools .note-actions { flex-direction: column; align-items: flex-start; gap: .08rem; margin-top: 0; }
   .player-controls { gap: .25rem; }
   .play { min-width: 4.6rem; }
-  .welcome { grid-template-columns: 1fr; padding: 1.45rem .16rem; }
-  .welcome h1 { font-size: clamp(2.7rem,10vw,4rem); }
+  .morning { min-height: 28rem; align-items: end; background-position: 41% center; padding: .55rem; }
+  .morning-panel { width: 100%; padding: .83rem .93rem; }
+  .morning h1 { font-size: 2.55rem; }
+  .morning h1 br { display: none; }
+  .morning p { margin: .39rem 0 .57rem; }
+  .morning .text-button { margin-top: .3rem; }
 }

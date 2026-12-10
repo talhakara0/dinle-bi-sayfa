@@ -25,15 +25,13 @@
     </header>
     <main>
       <section class="welcome" id="welcome" aria-labelledby="welcome-title">
-        <div class="welcome-copy">
-          <h1 id="welcome-title">PDF kitaplarını<br><em>Türkçe dinle.</em></h1>
-          <p>Bir sayfa seç, dinlemeye başla. Ses bilgisayarında üretilir.</p>
-        </div>
-        <div class="drop" id="drop">
-          <div class="book-mark" aria-hidden="true"><i></i><i></i><i></i></div>
-          <p>PDF’yi buraya bırak</p>
-          <button class="button primary" id="choose" type="button">PDF seç</button>
-          <button class="text-button" id="example" type="button">Örnek PDF ile dene</button>
+        <div class="morning" id="drop">
+          <div class="morning-panel">
+            <h1 id="welcome-title">Yeni bir<br> <em>okuma.</em></h1>
+            <p>PDF’ni aç, okumaya istediğin sayfadan başla.</p>
+            <button class="button primary" id="choose" type="button">PDF aç <span aria-hidden="true">↗</span></button>
+            <button class="text-button" id="example" type="button">Örnek PDF’yi aç</button>
+          </div>
         </div>
       </section>
       <input id="file" type="file" accept="application/pdf,.pdf" hidden>

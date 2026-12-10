@@ -9,7 +9,9 @@ modeli bilgisayarında üretir.
 - PDF dosyası açabilir veya uygulamadaki iki sayfalık örnekle başlayabilirsin.
 - Keten tasarımı tek sayfayla açılır. Geniş ekranda **Çift sayfa** ile yan yana okuyabilir, **PDF görünümü** ile özgün sayfayı açabilirsin.
 - Okunan kelimeyi sayfada takip edebilir, okumayı duraklatabilir ve hızı değiştirebilirsin.
-- Dinlenen bölümü ya da metin içeren sayfaların tamamını tek bir WAV dosyası olarak indirebilirsin.
+- Oynatma çubuğu kitabın tamamındaki konumu ve 1× hızdaki toplam ses süresini gösterir. Uzun PDF’lerde önce kitaba yayılmış örnek sayfalardan **≈** işaretli bir tahmin çıkar. Cihaz, arka planda dalga verisi üretmeden gerçek süreleri partiler hâlinde hesaplar ve kalan sürenin tahminini günceller. Kaydedilen ölçümler aynı PDF tekrar açıldığında kullanılır.
+- **Bölümler** listesinden başlık arayabilir ve ilgili sayfaya gidebilirsin. Uygulama önce PDF yer imlerini, sonra içindekiler sayfasını ve belirgin başlıkları kullanır.
+- **Bölümler** listesindeki **WAV** düğmesi ilgili başlığın sesini hazırlar. Kitap tek WAV’ın boyut sınırını aşarsa ana indirme düğmesi bu listeyi açar. Başlık bulunmayan PDF’lerde sekiz sayfalık aralıklar sunulur. Uzun ses dosyalarını sırasıyla indirmek için **WAV dosyasını indir** ve **Sonraki parçayı hazırla** düğmelerini kullanabilirsin.
 - **Not al** ile sesi duraklatabilir, o anda okunan cümleye yazılı not veya mikrofon kaydı ekleyebilirsin. **Notlarım** listesi notlarını bir arada gösterir ve kaldığın yerden dinlemeye döndürür.
 - Model bir kez indikten sonra çevrimdışı dinleyebilirsin. Hesap veya API anahtarı gerekmez.
 
@@ -40,6 +42,7 @@ dinlemede modeli indirmek için internet bağlantısı gerekir.
 
 Uygulama metni seçilebilen PDF’leri destekler. Yalnızca sayfa görüntüsü
 içeren taranmış belgeler metin tanıma gerektirir. PDF ve ses cihazında işlenir.
+Yer imi bulunmayan veya OCR metni bozuk dosyalarda bölüm algılama eksik kalabilir.
 Notlar kullandığın tarayıcıda PDF’ye bağlı olarak saklanır. Aynı dosyayı yeniden
 açtığında notlarını görürsün. Tarayıcı verilerini silmek kayıtları da kaldırır.
 Sesli not almak için tarayıcıda mikrofon izni vermen gerekir.

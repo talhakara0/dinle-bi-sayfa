@@ -190,31 +190,37 @@ def word_key(text):
     )
 
 
-def emphasize_audio(audio, sample_rate, spoken_words, text, emphasized):
+def emphasis_intervals(spoken_words, text, emphasized, sample_rate):
     if not emphasized:
-        return audio
+        return
     written = [word_key(match.group()) for match in WORD.finditer(text)]
     spoken = [word_key(word.text) for word in spoken_words]
     alignment = SequenceMatcher(None, written, spoken, autojunk=False)
-    audio = audio.copy()
     for written_start, spoken_start, size in alignment.get_matching_blocks():
         for offset in range(size):
-            if written_start + offset not in emphasized:
-                continue
-            word = spoken_words[spoken_start + offset]
-            start = max(0, round(word.start * sample_rate))
-            end = min(len(audio), round(word.end * sample_rate))
-            if end <= start:
-                continue
-            segment = audio[start:end]
-            peak = float(np.max(np.abs(segment)))
-            if not peak:
-                continue
-            gain = max(1.0, min(EMPHASIS_GAIN, 0.99 / peak))
-            ramp = min(round(sample_rate * 0.02), len(segment) // 3)
-            if ramp:
-                fade = np.linspace(1.0, gain, ramp, dtype=audio.dtype)
-                segment[:ramp] *= fade
-                segment[ramp:-ramp] *= gain
-                segment[-ramp:] *= fade[::-1]
+            if written_start + offset in emphasized:
+                word = spoken_words[spoken_start + offset]
+                yield round(word.start * sample_rate), round(word.end * sample_rate)
+
+
+def amplify_segment(segment, sample_rate):
+    ramp = min(round(sample_rate * 0.02), len(segment) // 3)
+    if not ramp:
+        return
+    peak = float(np.max(np.abs(segment)))
+    if not peak:
+        return
+    gain = max(1.0, min(EMPHASIS_GAIN, 0.99 / peak))
+    fade = np.linspace(1.0, gain, ramp, dtype=segment.dtype)
+    segment[:ramp] *= fade
+    segment[ramp:-ramp] *= gain
+    segment[-ramp:] *= fade[::-1]
+
+
+def emphasize_audio(audio, sample_rate, spoken_words, text, emphasized):
+    if not emphasized:
+        return audio
+    audio = audio.copy()
+    for start, end in emphasis_intervals(spoken_words, text, emphasized, sample_rate):
+        amplify_segment(audio[max(0, start):end], sample_rate)
     return audio

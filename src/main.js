@@ -8,6 +8,8 @@ import { loadNotes, pdfKey, saveBookNote } from './note-store.js';
 import { recordVoice, releaseMicrophone } from './voice-note.js';
 import { openSpread } from './book-spread.js';
 import { readPdfPage } from './pdf-pages.js';
+import { analyzeBook } from './book-analysis.js';
+import { chapterKey, compareLocation } from './chapters.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -16,7 +18,7 @@ const ids = [
   'reader', 'filename', 'previous', 'next', 'page-input', 'page-total',
   'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
   'download-clip', 'download-book', 'download-book-label', 'download-status',
-  'elapsed', 'seek', 'duration',
+  'elapsed', 'seek', 'duration', 'timing-progress',
   'add-note', 'view-notes', 'note-count', 'note-editor', 'note-form', 'close-editor',
   'note-location', 'note-quote', 'note-body', 'note-error', 'save-note',
   'notes-dialog', 'notes-empty', 'notes-list', 'notes-status',
@@ -25,6 +27,9 @@ const ids = [
   'facing-leaf', 'facing-folio', 'facing-text',
   'player-title', 'player-page', 'volume',
   'pagination', 'book-details', 'spread-toggle',
+  'view-chapters', 'chapter-count', 'chapters-dialog', 'chapter-search',
+  'chapters-source', 'chapters-empty', 'chapters-list', 'timeline-status',
+  'chapter-options', 'chapter-subheadings',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -39,6 +44,12 @@ let renderVersion = 0;
 let canvasVersion = 0;
 let loadVersion = 0;
 let run;
+let position = { page: 1, part: 0, offset: 0 };
+let timeline;
+let earlyDuration = 0;
+let analysis;
+let chapters;
+let scrubbing = false;
 let latestClip;
 let exportJob;
 let notes = [];
@@ -50,7 +61,8 @@ let pageTurn;
 const pageCache = new Map();
 
 function setStatus(element, message) {
-  element.textContent = message;
+  const text = String(message);
+  if (element.textContent !== text) element.textContent = text;
 }
 
 function setFileStatus(message) {
@@ -67,20 +79,32 @@ function updateControls() {
 
 function clockTime(seconds) {
   const whole = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  const hours = Math.floor(whole / 3600);
+  if (hours) return `${hours}:${String(Math.floor(whole / 60) % 60).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+function playbackPosition() {
+  return { ...position, offset: run?.active ? audio.currentTime : position.offset };
+}
+
 function updateTimeline() {
-  const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
-  ui.seek.disabled = !duration;
-  ui.seek.max = duration;
-  ui.seek.value = duration ? audio.currentTime : 0;
-  setStatus(ui.elapsed, clockTime(audio.currentTime));
-  setStatus(ui.duration, clockTime(duration));
+  const indexedDuration = timeline?.duration ?? 0;
+  const duration = timeline?.duration ?? earlyDuration;
+  const { page, part, offset } = playbackPosition();
+  const elapsed = timeline ? timeline.position(page, part, offset) : offset;
+  ui.seek.disabled = !indexedDuration;
+  ui.seek.max = indexedDuration;
+  if (!scrubbing) {
+    ui.seek.value = indexedDuration ? elapsed : 0;
+    setStatus(ui.elapsed, clockTime(elapsed));
+  }
+  setStatus(ui.duration, duration ? `${timeline?.measured ? '' : '≈'}${clockTime(duration)}` : '—');
   ui.seek.setAttribute('aria-valuetext', `${ui.elapsed.textContent} / ${ui.duration.textContent}`);
 }
 
 function stopReading() {
+  position = playbackPosition();
   run?.controller.abort();
   run = undefined;
   audio.pause();
@@ -89,6 +113,58 @@ function stopReading() {
   updateTimeline();
   ui['page-text'].querySelector('.current')?.classList.remove('current');
   updateControls();
+}
+
+function startAnalysis(document) {
+  analysis?.abort();
+  const controller = new AbortController();
+  analysis = controller;
+  chapters = undefined;
+  timeline = undefined;
+  earlyDuration = 0;
+  scrubbing = false;
+  ui['chapter-search'].value = '';
+  ui['chapter-subheadings'].checked = false;
+  setStatus(ui['timeline-status'], 'Toplam kitap süresi hesaplanıyor.');
+  ui['timing-progress'].hidden = true;
+  ui.duration.title = ui['timeline-status'].textContent;
+  renderChapters();
+  updateTimeline();
+  void analyzeBook(document, bookId, controller.signal, {
+    estimate(seconds) {
+      earlyDuration = seconds;
+      setStatus(ui['timeline-status'], 'Örnek sayfalardan yaklaşık kitap süresi.');
+      ui.duration.title = ui['timeline-status'].textContent;
+      updateTimeline();
+    },
+    chapters(result) {
+      chapters = result;
+      renderChapters();
+    },
+    timeline(result) {
+      timeline = result;
+      const status = result.duration
+        ? result.measured ? 'Toplam kitap süresi.' : 'Yaklaşık kitap süresi. Kesin süre hesaplanıyor.'
+        : 'Bu PDF’de seslendirilebilir metin bulunamadı.';
+      setStatus(ui['timeline-status'], status);
+      ui.duration.title = status;
+      const progress = Math.floor(result.progress * 100);
+      ui['timing-progress'].hidden = result.measured || !progress;
+      ui['timing-progress'].title = 'Kesin süre hesabının ilerlemesi';
+      setStatus(ui['timing-progress'], `%${progress}`);
+      updateTimeline();
+      if (result.measured && ui['chapters-dialog'].open) renderChapters();
+    },
+  }).catch(() => {
+    if (controller.signal.aborted) return;
+    if (!chapters?.complete) {
+      chapters = { ...chapters, complete: true, entries: chapters?.entries ?? [] };
+      renderChapters();
+    }
+    setStatus(ui['timeline-status'], 'Kitabın kesin süresi hesaplanamadı.');
+    ui.duration.title = ui['timeline-status'].textContent;
+    ui['timing-progress'].hidden = true;
+  });
 }
 
 function downloadFile(blob, name) {
@@ -273,7 +349,6 @@ async function openBook(data, name) {
       return;
     }
     stopReading();
-
     exportJob?.abort();
     latestClip = undefined;
     ui['download-clip'].disabled = true;
@@ -284,6 +359,7 @@ async function openBook(data, name) {
     renderNotes();
     book = loaded;
     const startPage = firstReadablePage?.number ?? 1;
+    position = { page: startPage, part: 0, offset: 0 };
     pageCache.clear();
     if (firstReadablePage) pageCache.set(startPage, Promise.resolve(firstReadablePage.result));
     ui.filename.textContent = name.replace(/\.pdf$/iu, '');
@@ -296,6 +372,7 @@ async function openBook(data, name) {
     ui.pagination.hidden = false;
     setFileStatus('');
     const firstPage = showPage(startPage);
+    startAnalysis(loaded);
     if (oldBook) void oldBook.loadingTask.destroy().catch(() => {});
     await firstPage;
   } catch (error) {
@@ -318,8 +395,20 @@ function navigate(value) {
     ui['page-input'].value = pageNumber;
     return;
   }
+  void moveTo({ page: number, part: 0, offset: 0 });
+}
+
+async function moveTo(target, resume = false) {
   stopReading();
-  void showPage(number);
+  position = target;
+  updateTimeline();
+  const result = pageNumber === target.page && visiblePage ? visiblePage : await showPage(target.page);
+  if (!result || position !== target || !result.parts.length) return;
+  if (!result.parts[target.part]) position = { page: target.page, part: 0, offset: 0 };
+  const transcript = ui['page-text'];
+  const paragraph = transcript.children[position.part];
+  if (paragraph) transcript.scrollTop += paragraph.getBoundingClientRect().top - transcript.getBoundingClientRect().top;
+  if (resume) void playFromPage(position.part, position.offset);
 }
 
 function queuedAudio(part, signal) {
@@ -332,7 +421,8 @@ function queuedAudio(part, signal) {
     if (!response.ok) throw new Error('Ses hazırlanamadı. Tekrar denemek için Dinle’ye bas.');
     const header = response.headers.get('X-Word-Timings');
     const timings = header ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(header), (letter) => letter.charCodeAt(0)))) : [];
-    return { blob: await response.blob(), timings };
+    const count = response.headers.get('X-Sample-Count');
+    return { blob: await response.blob(), timings, samples: count === null ? undefined : Number(count) };
   });
   // Preloaded requests may finish or abort before the player awaits them.
   pending.catch(() => {});
@@ -465,8 +555,11 @@ function followingPart(source, number, parts, index, signal) {
   return next;
 }
 
-async function playFromPage(firstIndex = 0, startAt = 0) {
-  if (!visiblePage?.parts.length) return;
+async function playFromPage(
+  firstIndex = position.page === pageNumber ? position.part : 0,
+  startAt = position.page === pageNumber ? position.offset : 0,
+) {
+  if (!visiblePage?.parts[firstIndex]) return;
   const source = book;
   stopReading();
   const session = { controller: new AbortController(), paused: false, active: false };
@@ -478,6 +571,8 @@ async function playFromPage(firstIndex = 0, startAt = 0) {
   try {
     while (entry) {
       signal.throwIfAborted();
+      position = { page: entry.number, part: entry.index, offset: startAt };
+      updateTimeline();
       if (entry.number !== pageNumber) {
         if (!await showPage(entry.number)) {
           throw new Error('Sonraki sayfa açılamadı.');
@@ -485,9 +580,13 @@ async function playFromPage(firstIndex = 0, startAt = 0) {
         signal.throwIfAborted();
       }
       setStatus(ui['player-status'], `${entry.number}. sayfanın sesi hazırlanıyor…`);
-      const { blob, timings } = await entry.clip;
+      const { blob, timings, samples } = await entry.clip;
       await waitForResume(session);
       signal.throwIfAborted();
+      if (timeline && Number.isSafeInteger(samples)) {
+        timeline.setSamples(entry.number, entry.index, samples);
+        timeline.reflow();
+      }
       latestClip = { blob, name: `${ui.filename.textContent} - sayfa ${entry.number} bölüm ${entry.index + 1}.wav` };
       ui['download-clip'].disabled = false;
 
@@ -526,6 +625,9 @@ async function playFromPage(firstIndex = 0, startAt = 0) {
         if (!session.paused) setStatus(ui['player-status'], `${entry.number}. sayfa okunuyor.`);
         const next = followingPart(source, entry.number, visiblePage.parts, entry.index, signal);
         await ended;
+        signal.throwIfAborted();
+        position.offset = audio.currentTime;
+        updateTimeline();
         entry = await next;
       } finally {
         session.active = false;
@@ -568,6 +670,57 @@ function togglePlayback() {
     setStatus(ui['player-status'], 'Ses hazırlanıyor…');
   }
   updateControls();
+}
+
+function renderChapters() {
+  const entries = chapters?.entries ?? [];
+  const root = Math.min(...entries.map(({ depth }) => depth));
+  const roots = entries.filter(({ depth }) => depth === root);
+  setStatus(ui['chapter-count'], roots.length);
+  ui['chapter-count'].hidden = !entries.length;
+  const description = !chapters ? 'Kitap bölümleri aranıyor…' : {
+    outline: 'PDF yer imleri',
+    contents: 'İçindekiler sayfasından',
+    headings: entries.length ? 'Sayfa başlıklarından' : '',
+  }[chapters.source];
+  setStatus(ui['chapters-source'], description ?? '');
+  const query = chapterKey(ui['chapter-search'].value);
+  const hasSubheadings = roots.length < entries.length;
+  const displayed = query || ui['chapter-subheadings'].checked ? entries : roots;
+  const filtered = displayed.filter((entry) => chapterKey(entry.title).includes(query));
+  const current = displayed.findLast((entry) => compareLocation(entry, position) <= 0);
+  ui['chapter-options'].hidden = !hasSubheadings;
+  ui['chapter-search'].hidden = !entries.length;
+  ui['chapters-empty'].hidden = !chapters || Boolean(filtered.length);
+  setStatus(ui['chapters-empty'], entries.length
+    ? 'Eşleşen bölüm yok.'
+    : 'Bu PDF’de ayırt edilebilir bölüm başlığı bulunamadı.');
+  ui['chapters-list'].replaceChildren(...filtered.map((entry) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chapter-button';
+    button.style.setProperty('--chapter-indent', `${Math.min(entry.depth, 4) * 0.75}rem`);
+    if (entry === current) button.setAttribute('aria-current', 'location');
+    const label = document.createElement('span');
+    label.textContent = entry.title;
+    const location = document.createElement('span');
+    location.className = 'chapter-location';
+    location.textContent = `Sayfa ${entry.page}${timeline?.measured && timeline.duration
+      ? ` · ${clockTime(timeline.position(entry.page, entry.part))}` : ''}`;
+    button.append(label, location);
+    button.addEventListener('click', () => {
+      ui['chapters-dialog'].close();
+      void moveTo({ page: entry.page, part: entry.part ?? 0, offset: 0 }, Boolean(run && !run.paused));
+    });
+    item.append(button);
+    return item;
+  }));
+}
+
+function openChapters() {
+  renderChapters();
+  if (!ui['chapters-dialog'].open) ui['chapters-dialog'].showModal();
 }
 
 function locationLabel(note) {
@@ -615,9 +768,7 @@ function renderNotes() {
 
 async function openNotePosition(note) {
   ui['notes-dialog'].close();
-  stopReading();
-  const target = note.page === pageNumber && visiblePage ? visiblePage : await showPage(note.page);
-  if (note.part !== undefined && target?.parts[note.part]) void playFromPage(note.part, note.time);
+  await moveTo({ page: note.page, part: note.part ?? 0, offset: note.time ?? 0 }, note.part !== undefined);
 }
 
 function openNoteEditor() {
@@ -744,15 +895,33 @@ ui['page-input'].addEventListener('keydown', (event) => {
 });
 ui.play.addEventListener('click', togglePlayback);
 ui.reset.addEventListener('click', () => {
-  stopReading();
-  if (visiblePage?.parts.length) void playFromPage();
+  if (visiblePage?.parts.length) void playFromPage(0, 0);
 });
 ui.speed.addEventListener('change', () => { audio.playbackRate = Number(ui.speed.value); });
 ui.volume.addEventListener('input', () => { audio.volume = Number(ui.volume.value); });
 for (const event of ['loadedmetadata', 'durationchange', 'timeupdate', 'seeking']) {
   audio.addEventListener(event, updateTimeline);
 }
-ui.seek.addEventListener('input', () => { audio.currentTime = Number(ui.seek.value); });
+ui.seek.addEventListener('input', () => {
+  scrubbing = true;
+  setStatus(ui.elapsed, clockTime(Number(ui.seek.value)));
+  ui.seek.setAttribute('aria-valuetext', `${ui.elapsed.textContent} / ${ui.duration.textContent}`);
+});
+ui.seek.addEventListener('change', () => {
+  scrubbing = false;
+  const target = timeline?.locate(Number(ui.seek.value));
+  if (!target) return;
+  if (run?.active && compareLocation(target, position) === 0) {
+    audio.currentTime = target.offset;
+    updateTimeline();
+    return;
+  }
+  void moveTo(target, Boolean(run && !run.paused));
+});
+ui.seek.addEventListener('blur', () => {
+  scrubbing = false;
+  updateTimeline();
+});
 ui['download-clip'].addEventListener('click', () => {
   if (latestClip) downloadFile(latestClip.blob, latestClip.name);
 });
@@ -761,6 +930,9 @@ ui['add-note'].addEventListener('click', openNoteEditor);
 ui['close-editor'].addEventListener('click', () => ui['note-editor'].close());
 ui['note-form'].addEventListener('submit', saveNote);
 ui['view-notes'].addEventListener('click', () => ui['notes-dialog'].showModal());
+ui['view-chapters'].addEventListener('click', openChapters);
+ui['chapter-search'].addEventListener('input', renderChapters);
+ui['chapter-subheadings'].addEventListener('change', renderChapters);
 ui['record-note'].addEventListener('click', () => void toggleRecording());
 ui['remove-recording'].addEventListener('click', () => {
   if (draft) delete draft.voice;

@@ -7,8 +7,10 @@ modeli bilgisayarında üretir.
 ## Neler yapabilirsin?
 
 - PDF dosyası açabilir veya uygulamadaki iki sayfalık örnekle başlayabilirsin.
-- Sayfa önizlemesinden istediğin yere geçip okunan metni takip edebilirsin.
-- Okumayı duraklatabilir, kaldığın yerden sürdürebilir ve hızını değiştirebilirsin.
+- Masaüstünde çift yapraklı kitap görünümünde, dar ekranda tek sayfada okuyabilirsin. **PDF görünümü** ile özgün sayfayı açabilirsin.
+- Okunan kelimeyi sayfada takip edebilir, okumayı duraklatabilir ve hızı değiştirebilirsin.
+- Dinlenen bölümü ya da metin içeren sayfaların tamamını tek bir WAV dosyası olarak indirebilirsin.
+- **Not al** ile sesi duraklatabilir, o anda okunan cümleye yazılı not veya mikrofon kaydı ekleyebilirsin. **Notlarım** listesi notlarını bir arada gösterir ve kaldığın yerden dinlemeye döndürür.
 - Model bir kez indikten sonra çevrimdışı dinleyebilirsin. Hesap veya API anahtarı gerekmez.
 
 ## İlk kurulum
@@ -34,10 +36,23 @@ Tarayıcıda [uygulamayı aç](http://127.0.0.1:8765). Bir PDF seç veya **Örne
 ile dene** düğmesini kullan. İstediğin sayfaya gelip **Dinle**’ye bas. İlk
 dinlemede modeli indirmek için internet bağlantısı gerekir.
 
-## İlk sürüm
+## PDF, notlar ve ses
 
 Uygulama metni seçilebilen PDF’leri destekler. Yalnızca sayfa görüntüsü
 içeren taranmış belgeler metin tanıma gerektirir. PDF ve ses cihazında işlenir.
+Notlar kullandığın tarayıcıda PDF’ye bağlı olarak saklanır. Aynı dosyayı yeniden
+açtığında notlarını görürsün. Tarayıcı verilerini silmek kayıtları da kaldırır.
+Sesli not almak için tarayıcıda mikrofon izni vermen gerekir.
+
+## Test
+
+```bash
+npm test
+```
+
+Gerçek EMA Lightning çıktısıyla Chrome’da uçtan uca denemek için uygulamayı
+çalıştırıp başka bir terminalde `npm run test:browser` komutunu çalıştır.
+Tarayıcı testi sesli not akışında yapay bir mikrofon girdisi kullanır.
 
 ## Kullanılan araçlar
 

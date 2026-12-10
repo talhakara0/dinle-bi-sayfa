@@ -3,7 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": {"build": "vite build"},
-  "dependencies": {"pdfjs-dist": "6.5.438"},
-  "devDependencies": {"vite": "8.4.2"}
+  "scripts": {
+    "build": "vite build",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node tests/browser-smoke.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2",
+    "vite": "8.4.2"
+  }
 }

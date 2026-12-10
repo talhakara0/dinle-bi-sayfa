@@ -9,6 +9,7 @@ const ids = [
   'welcome', 'drop', 'choose', 'replace', 'example', 'file', 'file-status',
   'reader', 'filename', 'previous', 'next', 'page-input', 'page-total',
   'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
+  'download-clip',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -20,6 +21,7 @@ let visiblePage;
 let renderVersion = 0;
 let loadVersion = 0;
 let run;
+let latestClip;
 const pageCache = new Map();
 
 function setStatus(element, message) {
@@ -46,6 +48,17 @@ function stopReading() {
   audio.load();
   ui['page-text'].querySelector('.current')?.classList.remove('current');
   updateControls();
+}
+
+function downloadFile(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 function splitPage(items, number) {
@@ -218,6 +231,8 @@ async function openBook(data, name) {
     }
     const oldBook = book;
     stopReading();
+    latestClip = undefined;
+    ui['download-clip'].disabled = true;
     book = loaded;
     pageCache.clear();
     ui.filename.textContent = name.replace(/\.pdf$/iu, '');
@@ -375,6 +390,8 @@ async function playFromPage(firstIndex = 0) {
       const { blob, timings } = await entry.clip;
       await waitForResume(session);
       signal.throwIfAborted();
+      latestClip = { blob, name: `${ui.filename.textContent} - sayfa ${entry.number} bölüm ${entry.index + 1}.wav` };
+      ui['download-clip'].disabled = false;
 
       const objectUrl = URL.createObjectURL(blob);
       const paragraph = ui['page-text'].children[entry.index];
@@ -489,3 +506,6 @@ ui.reset.addEventListener('click', () => {
   if (visiblePage?.parts.length) void playFromPage();
 });
 ui.speed.addEventListener('change', () => { audio.playbackRate = Number(ui.speed.value); });
+ui['download-clip'].addEventListener('click', () => {
+  if (latestClip) downloadFile(latestClip.blob, latestClip.name);
+});

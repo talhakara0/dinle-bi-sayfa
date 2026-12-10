@@ -79,6 +79,7 @@ textarea { display: block; width: 100%; resize: vertical; margin: .45rem 0; padd
 #notes-list { list-style: none; padding: 0; }
 #notes-list li { padding: .7rem 0; border-top: 1px solid var(--line); }
 #notes-list li p { white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog audio { width: 100%; margin-top: .55rem; }
 .transcript { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .transcript h3 { font-size: .9rem; margin: 0 0 .55rem; }
 #page-text { font: 1rem/1.65 Georgia, serif; max-height: 21rem; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }

@@ -5,6 +5,7 @@ import { alignTimings, tokenize, wordAt } from './word-timing.js';
 import { WaveExport } from './wave.js';
 import { noteContext } from './note-context.js';
 import { loadNotes, pdfKey, saveBookNote } from './note-store.js';
+import { recordVoice, releaseMicrophone } from './voice-note.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -17,6 +18,7 @@ const ids = [
   'add-note', 'view-notes', 'note-count', 'note-editor', 'note-form', 'close-editor',
   'note-location', 'note-quote', 'note-body', 'note-error', 'save-note',
   'notes-dialog', 'notes-empty', 'notes-list', 'notes-status',
+  'record-note', 'remove-recording', 'recording-preview', 'recording-status', 'note-audio',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -33,6 +35,7 @@ let latestClip;
 let exportJob;
 let notes = [];
 let draft;
+let recording;
 const pageCache = new Map();
 
 function setStatus(element, message) {
@@ -570,9 +573,22 @@ function renderNotes() {
       quote.textContent = note.quote;
       item.append(quote);
     }
-    const body = document.createElement('p');
-    body.textContent = note.body;
-    item.append(body);
+    if (note.body) {
+      const body = document.createElement('p');
+      body.textContent = note.body;
+      item.append(body);
+    }
+    if (note.voice) {
+      const voice = document.createElement('button');
+      voice.type = 'button';
+      voice.className = 'text-button';
+      voice.textContent = 'Sesli notu dinle';
+      voice.addEventListener('click', () => {
+        showVoice(ui['note-audio'], note.voice);
+        ui['note-audio'].play().catch(() => {});
+      });
+      item.append(voice);
+    }
     const jump = document.createElement('button');
     jump.type = 'button';
     jump.className = 'text-button';
@@ -606,8 +622,8 @@ async function saveNote(event) {
   event.preventDefault();
   if (!draft || ui['save-note'].disabled) return;
   const body = ui['note-body'].value.trim();
-  if (!body) {
-    setStatus(ui['note-error'], 'Notunu yaz.');
+  if (!body && !draft.voice) {
+    setStatus(ui['note-error'], 'Bir not yaz veya ses kaydet.');
     return;
   }
   const note = { ...draft, body, book: bookId, id: crypto.randomUUID(), created: Date.now() };
@@ -623,6 +639,60 @@ async function saveNote(event) {
     setStatus(ui['note-error'], 'Not kaydedilemedi. Tarayıcıdaki depolama ayarını kontrol et.');
   } finally {
     ui['save-note'].disabled = false;
+  }
+}
+
+function showVoice(player, blob) {
+  player.pause();
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.removeAttribute('src');
+  player.hidden = !blob;
+  if (blob) player.src = URL.createObjectURL(blob);
+  else player.load();
+}
+
+async function toggleRecording() {
+  if (recording) {
+    ui['record-note'].disabled = true;
+    recording.stop();
+    return;
+  }
+  const edit = draft;
+  if (!edit) return;
+  ui['record-note'].disabled = true;
+  ui['save-note'].disabled = true;
+  setStatus(ui['recording-status'], 'Mikrofon izni bekleniyor…');
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder) {
+      throw new Error('Bu tarayıcı ses kaydını desteklemiyor.');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (draft !== edit || !ui['note-editor'].open) {
+      releaseMicrophone(stream);
+      return;
+    }
+    recording = recordVoice(stream);
+    ui['record-note'].textContent = 'Kaydı durdur';
+    ui['record-note'].disabled = false;
+    setStatus(ui['recording-status'], 'Kayıt alınıyor…');
+    const blob = await recording.result;
+    if (draft !== edit || !ui['note-editor'].open) return;
+    if (!blob.size) throw new Error('Kayıtta ses verisi oluşmadı.');
+    edit.voice = blob;
+    showVoice(ui['recording-preview'], blob);
+    ui['remove-recording'].hidden = false;
+    setStatus(ui['recording-status'], 'Ses kaydı eklendi.');
+  } catch (error) {
+    if (draft === edit) setStatus(ui['recording-status'],
+      error.name === 'NotAllowedError' ? 'Mikrofon izni verilmedi.' :
+      error.name === 'NotFoundError' ? 'Kullanılabilir mikrofon bulunamadı.' : error.message);
+  } finally {
+    if (draft === edit) {
+      recording = undefined;
+      ui['record-note'].disabled = false;
+      ui['record-note'].textContent = 'Ses kaydet';
+      ui['save-note'].disabled = false;
+    }
   }
 }
 
@@ -676,3 +746,22 @@ ui['add-note'].addEventListener('click', openNoteEditor);
 ui['close-editor'].addEventListener('click', () => ui['note-editor'].close());
 ui['note-form'].addEventListener('submit', saveNote);
 ui['view-notes'].addEventListener('click', () => ui['notes-dialog'].showModal());
+ui['record-note'].addEventListener('click', () => void toggleRecording());
+ui['remove-recording'].addEventListener('click', () => {
+  if (draft) delete draft.voice;
+  showVoice(ui['recording-preview']);
+  ui['remove-recording'].hidden = true;
+  setStatus(ui['recording-status'], '');
+});
+ui['note-editor'].addEventListener('close', () => {
+  draft = undefined;
+  recording?.stop();
+  recording = undefined;
+  ui['record-note'].disabled = false;
+  ui['record-note'].textContent = 'Ses kaydet';
+  ui['save-note'].disabled = false;
+  ui['remove-recording'].hidden = true;
+  showVoice(ui['recording-preview']);
+  setStatus(ui['recording-status'], '');
+});
+ui['notes-dialog'].addEventListener('close', () => showVoice(ui['note-audio']));

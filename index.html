@@ -88,6 +88,12 @@
           <blockquote id="note-quote" hidden></blockquote>
           <label for="note-body">Notun</label>
           <textarea id="note-body" rows="5" maxlength="4000" placeholder="Aklında kalmasını istediğin şeyi yaz…" autofocus></textarea>
+          <div class="note-actions">
+            <button class="button neutral" id="record-note" type="button">Ses kaydet</button>
+            <button class="text-button" id="remove-recording" type="button" hidden>Kaydı kaldır</button>
+          </div>
+          <audio id="recording-preview" controls aria-label="Ses kaydı önizlemesi" hidden></audio>
+          <p id="recording-status" role="status"></p>
           <p id="note-error" role="status"></p>
           <button class="button primary" id="save-note" type="submit">Notu kaydet</button>
         </form>
@@ -100,6 +106,7 @@
         <p id="notes-empty">Bu kitapta henüz bir notun yok.</p>
         <p id="notes-status" role="status" hidden></p>
         <ol id="notes-list"></ol>
+        <audio id="note-audio" controls aria-label="Kaydedilen sesli not" hidden></audio>
       </dialog>
     </main>
     <script type="module" src="/src/main.js"></script>

@@ -48,9 +48,29 @@ try {
     assert.equal(data.toString('ascii', 0, 4), 'RIFF');
     assert.equal(data.readUInt32LE(40), data.length - 44);
     assert.ok((data.length - 44) / 96000 > minSeconds);
+    return (data.length - 44) / 96000;
   }
 
   await openExample();
+  await page.waitForFunction(() => document.querySelector('#timeline-status').textContent === 'Toplam kitap süresi.');
+  const fullDuration = Number(await page.locator('#seek').getAttribute('max'));
+  assert.ok(fullDuration > 20);
+  await page.getByRole('button', { name: /^Bölümler/ }).click();
+  await page.getByRole('searchbox', { name: 'Bölüm ara' }).fill('mavi');
+  await page.locator('.chapter-button').filter({ hasText: 'Mavi Defter' }).click();
+  await page.waitForFunction(() => document.querySelector('#page-text').textContent.includes('Balıkçı'));
+  assert.equal(await page.locator('#page-input').inputValue(), '2');
+  assert.ok(Number(await page.locator('#seek').inputValue()) > 0);
+  const secondChapterStart = Number(await page.locator('#seek').inputValue());
+  await page.getByRole('button', { name: /^Bölümler/ }).click();
+  await page.getByRole('button', { name: 'Mavi Defter bölümünü WAV olarak hazırla' }).click();
+  await page.locator('#chapter-export-save').waitFor({ timeout: 90_000 });
+  const sectionDuration = await assertWav('#chapter-export-save', 1);
+  assert.ok(Math.abs(fullDuration - secondChapterStart - sectionDuration) < 0.051);
+  await page.getByRole('button', { name: 'Bölümleri kapat' }).click();
+  await page.locator('#seek').fill('0');
+  await page.waitForFunction(() => document.querySelector('#page-text').textContent.includes('Güneş'));
+  assert.equal(await page.locator('#page-input').inputValue(), '1');
   assert.equal(await page.locator('#facing-leaf').isHidden(), true);
   await page.getByRole('button', { name: 'Çift sayfa' }).click();
   await page.waitForFunction(() => document.querySelector('#facing-text').textContent.includes('Balıkçı'));
@@ -92,9 +112,12 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#facing-leaf').waitFor({ state: 'hidden' });
   await assertViewportFit('.player');
-  await assertWav('#download-book', 20);
+  await page.locator('#download-book').click();
+  await page.getByRole('button', { name: 'WAV dosyasını indir' }).waitFor({ timeout: 90_000 });
+  const wavDuration = await assertWav('#download-book', 20);
+  assert.ok(Math.abs(fullDuration - wavDuration) < 1 / 48000);
   assert.deepEqual(errors, []);
-  console.log('Sayfa çevirme, özgün PDF, mobil görünüm ve kitabın tek WAV çıktısı doğrulandı.');
+  console.log('Bölüm arama, kitap genelinde ileri/geri gitme ve toplam sürenin WAV ile eşleşmesi doğrulandı.');
 } finally {
   await browser.close();
 }

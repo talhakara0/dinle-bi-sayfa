@@ -2,7 +2,7 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './style.css';
 import { alignTimings, tokenize, wordAt } from './word-timing.js';
-import { WaveExport } from './wave.js';
+import { WAV_DATA_LIMIT } from './wave.js';
 import { noteContext } from './note-context.js';
 import { loadNotes, pdfKey, saveBookNote } from './note-store.js';
 import { recordVoice, releaseMicrophone } from './voice-note.js';
@@ -10,6 +10,9 @@ import { openSpread } from './book-spread.js';
 import { readPdfPage } from './pdf-pages.js';
 import { analyzeBook } from './book-analysis.js';
 import { chapterKey, compareLocation } from './chapters.js';
+import { chapterDownloads } from './chapter-downloads.js';
+import { SAMPLE_RATE } from './narration-index.js';
+import { prepareWavePart } from './wav-download.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -17,7 +20,7 @@ const ids = [
   'welcome', 'drop', 'choose', 'replace', 'example', 'file', 'file-status',
   'reader', 'filename', 'previous', 'next', 'page-input', 'page-total',
   'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
-  'download-clip', 'download-book', 'download-book-label', 'download-status',
+  'download-clip', 'download-book', 'download-book-label', 'download-book-next', 'download-status',
   'elapsed', 'seek', 'duration', 'timing-progress',
   'add-note', 'view-notes', 'note-count', 'note-editor', 'note-form', 'close-editor',
   'note-location', 'note-quote', 'note-body', 'note-error', 'save-note',
@@ -30,6 +33,8 @@ const ids = [
   'view-chapters', 'chapter-count', 'chapters-dialog', 'chapter-search',
   'chapters-source', 'chapters-empty', 'chapters-list', 'timeline-status',
   'chapter-options', 'chapter-subheadings',
+  'chapter-export', 'chapter-export-title', 'chapter-export-status',
+  'chapter-export-save', 'chapter-export-next', 'chapter-export-cancel',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -49,9 +54,10 @@ let timeline;
 let earlyDuration = 0;
 let analysis;
 let chapters;
+let downloadRanges = [];
 let scrubbing = false;
 let latestClip;
-let exportJob;
+let exportState;
 let notes = [];
 let draft;
 let recording;
@@ -120,6 +126,7 @@ function startAnalysis(document) {
   const controller = new AbortController();
   analysis = controller;
   chapters = undefined;
+  downloadRanges = [];
   timeline = undefined;
   earlyDuration = 0;
   scrubbing = false;
@@ -130,15 +137,18 @@ function startAnalysis(document) {
   ui.duration.title = ui['timeline-status'].textContent;
   renderChapters();
   updateTimeline();
+  renderBookDownload();
   void analyzeBook(document, bookId, controller.signal, {
     estimate(seconds) {
       earlyDuration = seconds;
       setStatus(ui['timeline-status'], 'Örnek sayfalardan yaklaşık kitap süresi.');
       ui.duration.title = ui['timeline-status'].textContent;
       updateTimeline();
+      renderBookDownload();
     },
     chapters(result) {
       chapters = result;
+      downloadRanges = result.complete ? chapterDownloads(result.entries, document.numPages) : [];
       renderChapters();
     },
     timeline(result) {
@@ -153,13 +163,16 @@ function startAnalysis(document) {
       ui['timing-progress'].title = 'Kesin süre hesabının ilerlemesi';
       setStatus(ui['timing-progress'], `%${progress}`);
       updateTimeline();
+      renderBookDownload();
       if (result.measured && ui['chapters-dialog'].open) renderChapters();
     },
   }).catch(() => {
     if (controller.signal.aborted) return;
     if (!chapters?.complete) {
       chapters = { ...chapters, complete: true, entries: chapters?.entries ?? [] };
+      downloadRanges = chapterDownloads(chapters.entries, document.numPages);
       renderChapters();
+      renderBookDownload();
     }
     setStatus(ui['timeline-status'], 'Kitabın kesin süresi hesaplanamadı.');
     ui.duration.title = ui['timeline-status'].textContent;
@@ -349,7 +362,9 @@ async function openBook(data, name) {
       return;
     }
     stopReading();
-    exportJob?.abort();
+    exportState?.controller?.abort();
+    exportState = undefined;
+    renderChapterExport();
     latestClip = undefined;
     ui['download-clip'].disabled = true;
     bookId = key;
@@ -429,40 +444,113 @@ function queuedAudio(part, signal) {
   return pending;
 }
 
-async function exportBook() {
-  if (exportJob) {
-    exportJob.abort();
+function needsChapterDownloads() {
+  const duration = timeline?.duration ?? earlyDuration;
+  const threshold = timeline?.measured ? WAV_DATA_LIMIT : WAV_DATA_LIMIT * 0.9;
+  return duration * SAMPLE_RATE * 2 > threshold;
+}
+
+function renderBookDownload() {
+  const current = exportState?.target.kind === 'book' ? exportState : undefined;
+  ui['download-book'].disabled = !current && !chapters?.complete && !earlyDuration && book?.numPages > 40;
+  ui['download-book-next'].hidden = !(current?.saved && current.next);
+  ui['download-status'].hidden = !current?.message;
+  setStatus(ui['download-status'], current?.message ?? '');
+  setStatus(ui['download-book-label'], current?.controller ? 'İndirmeyi iptal et'
+    : current?.blob ? 'WAV dosyasını indir'
+    : needsChapterDownloads() ? 'Bölümleri WAV indir' : 'Kitabı WAV indir');
+}
+
+function renderChapterExport() {
+  const current = exportState?.target.kind === 'chapter' ? exportState : undefined;
+  ui['chapter-export'].hidden = !current;
+  ui['chapter-export-save'].hidden = !current?.blob;
+  ui['chapter-export-next'].hidden = !(current?.saved && current.next);
+  ui['chapter-export-cancel'].hidden = !current?.controller;
+  setStatus(ui['chapter-export-title'], current?.target.title ?? '');
+  setStatus(ui['chapter-export-status'], current?.message ?? '');
+  for (const button of ui['chapters-list'].querySelectorAll('.chapter-wav')) {
+    button.disabled = Boolean(exportState?.controller);
+  }
+}
+
+function refreshDownloads() {
+  renderBookDownload();
+  renderChapterExport();
+}
+
+function saveExport() {
+  if (!exportState?.blob) return;
+  downloadFile(exportState.blob, exportState.name);
+  exportState.saved = true;
+  refreshDownloads();
+}
+
+function continueExport() {
+  if (!exportState?.next || !exportState.saved) return;
+  void exportWave(exportState.target, exportState.next, exportState.sequence + 1);
+}
+
+async function exportWave(target, cursor = target.start, sequence = 1) {
+  if (exportState?.controller || !book) return;
+  const source = book;
+  const previous = sequence > 1 ? exportState : undefined;
+  const controller = new AbortController();
+  const state = { target, sequence, controller, message: 'Ses hazırlanıyor…' };
+  exportState = state;
+  refreshDownloads();
+  if (target.kind === 'chapter' && ui['chapters-dialog'].open) {
+    ui['chapter-export'].scrollIntoView({ block: 'nearest' });
+  }
+  const { signal } = controller;
+  try {
+    const { blob, next } = await prepareWavePart(cursor, target.end, {
+      signal,
+      limit: target.kind === 'book' ? WAV_DATA_LIMIT : undefined,
+      readParts: async (page) => (await readPdfPage(source, page)).parts,
+      speak: async (text, signal) => (await queuedAudio(text, signal)).blob,
+      onPage(page, last) {
+        if (target.kind === 'book' && needsChapterDownloads()) {
+          throw new Error('Kitap tek WAV sınırını aşıyor. Bölümleri WAV indir düğmesini kullan.');
+        }
+        state.message = `PDF sayfası ${page} / ${last} seslendiriliyor…`;
+        setStatus(target.kind === 'book' ? ui['download-status'] : ui['chapter-export-status'], state.message);
+      },
+    });
+    signal.throwIfAborted();
+    const part = next || sequence > 1 ? ` - parça ${sequence}` : '';
+    Object.assign(state, {
+      blob, next, name: `${target.filename}${part}.wav`,
+      message: part ? `${sequence}. parça hazır.` : target.kind === 'book'
+        ? 'Kitabın WAV dosyası hazır.' : 'Bölümün WAV dosyası hazır.',
+    });
+  } catch (error) {
+    if (exportState !== state) return;
+    const message = signal.aborted ? 'İndirme iptal edildi.' : error.message;
+    if (previous) exportState = previous;
+    exportState.message = message;
+  } finally {
+    if (exportState === state || (previous && exportState === previous)) {
+      delete exportState.controller;
+      refreshDownloads();
+    }
+  }
+}
+
+function downloadBook() {
+  if (exportState?.target.kind === 'book') {
+    if (exportState.controller) return exportState.controller.abort();
+    if (exportState.blob) return saveExport();
+  }
+  if (needsChapterDownloads() || exportState?.controller) {
+    openChapters();
     return;
   }
   if (!book) return;
-  const name = ui.filename.textContent;
-  const count = book.numPages;
-  const job = new AbortController();
-  exportJob = job;
-  const { signal } = job;
-  const wav = new WaveExport();
-  ui['download-status'].hidden = false;
-  setStatus(ui['download-book-label'], 'İndirmeyi iptal et');
-  try {
-    for (let number = 1; number <= count; number += 1) {
-      signal.throwIfAborted();
-      setStatus(ui['download-status'], `Sayfa ${number} / ${count} seslendiriliyor…`);
-      const { parts } = await getPage(number);
-      for (const part of parts) {
-        signal.throwIfAborted();
-        const { blob } = await queuedAudio(part, signal);
-        await wav.add(blob);
-      }
-    }
-    signal.throwIfAborted();
-    downloadFile(wav.finish(), `${name}.wav`);
-    setStatus(ui['download-status'], 'Kitabın WAV dosyası hazır.');
-  } catch (error) {
-    setStatus(ui['download-status'], signal.aborted ? 'İndirme iptal edildi.' : error.message);
-  } finally {
-    exportJob = undefined;
-    setStatus(ui['download-book-label'], 'Kitabı WAV indir');
-  }
+  const filename = ui.filename.textContent;
+  void exportWave({
+    kind: 'book', filename, start: { page: 1, part: 0 }, end: { page: book.numPages + 1, part: 0 },
+  });
 }
 
 function followWords(paragraph, ranges) {
@@ -673,12 +761,13 @@ function togglePlayback() {
 }
 
 function renderChapters() {
-  const entries = chapters?.entries ?? [];
+  const ranges = new Map(downloadRanges.map(({ entry, end }) => [entry, end]));
+  const entries = ranges.size ? [...ranges.keys()] : chapters?.entries ?? [];
   const root = Math.min(...entries.map(({ depth }) => depth));
   const roots = entries.filter(({ depth }) => depth === root);
   setStatus(ui['chapter-count'], roots.length);
   ui['chapter-count'].hidden = !entries.length;
-  const description = !chapters ? 'Kitap bölümleri aranıyor…' : {
+  const description = !chapters ? 'Kitap bölümleri aranıyor…' : ranges.size && !chapters.entries.length ? 'Sayfa aralıkları' : {
     outline: 'PDF yer imleri',
     contents: 'İçindekiler sayfasından',
     headings: entries.length ? 'Sayfa başlıklarından' : '',
@@ -714,6 +803,21 @@ function renderChapters() {
       void moveTo({ page: entry.page, part: entry.part ?? 0, offset: 0 }, Boolean(run && !run.paused));
     });
     item.append(button);
+    const end = ranges.get(entry);
+    if (end) {
+      const download = document.createElement('button');
+      download.type = 'button';
+      download.className = 'button neutral compact chapter-wav';
+      download.textContent = 'WAV';
+      download.setAttribute('aria-label', `${entry.title} bölümünü WAV olarak hazırla`);
+      download.disabled = Boolean(exportState?.controller);
+      download.addEventListener('click', () => {
+        const start = { page: entry.page, part: entry.part ?? 0 };
+        const filename = `${ui.filename.textContent} - ${entry.title}`;
+        void exportWave({ kind: 'chapter', title: entry.title, filename, start, end });
+      });
+      item.append(download);
+    }
     return item;
   }));
 }
@@ -925,7 +1029,11 @@ ui.seek.addEventListener('blur', () => {
 ui['download-clip'].addEventListener('click', () => {
   if (latestClip) downloadFile(latestClip.blob, latestClip.name);
 });
-ui['download-book'].addEventListener('click', () => void exportBook());
+ui['download-book'].addEventListener('click', downloadBook);
+ui['download-book-next'].addEventListener('click', continueExport);
+ui['chapter-export-save'].addEventListener('click', saveExport);
+ui['chapter-export-next'].addEventListener('click', continueExport);
+ui['chapter-export-cancel'].addEventListener('click', () => exportState?.controller?.abort());
 ui['add-note'].addEventListener('click', openNoteEditor);
 ui['close-editor'].addEventListener('click', () => ui['note-editor'].close());
 ui['note-form'].addEventListener('submit', saveNote);

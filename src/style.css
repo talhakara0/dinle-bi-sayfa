@@ -208,11 +208,16 @@ dialog audio { width: 100%; margin-top: .55rem; }
 .chapter-options { display: flex; align-items: center; gap: .4rem; margin: .55rem 0; color: var(--muted); font-size: .82rem; }
 .chapter-options input { accent-color: var(--accent); }
 #chapters-list { list-style: none; padding: 0; margin-bottom: 0; }
-#chapters-list li { border-top: 1px solid var(--line); }
+#chapters-list li { display: flex; align-items: center; gap: .35rem; border-top: 1px solid var(--line); }
 .chapter-button { display: flex; width: 100%; min-width: 0; align-items: baseline; justify-content: space-between; gap: .45rem .8rem; padding: .58rem .5rem; border: 0; border-radius: .25rem; background: transparent; color: var(--ink); text-align: start; }
 .chapter-button:hover,.chapter-button[aria-current] { background: #eeefdf; }
 .chapter-button span:first-child { overflow-wrap: anywhere; padding-inline-start: var(--chapter-indent, 0); }
 .chapter-location { color: var(--muted); white-space: nowrap; font-size: .74rem; font-variant-numeric: tabular-nums; }
+.chapter-wav { flex: none; font-size: .74rem; }
+#chapter-export { position: sticky; z-index: 1; top: -.65rem; margin-block: .65rem; padding: .65rem .75rem; background: var(--paper); border: 1px solid var(--line); border-radius: .4rem; }
+#chapter-export-title { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+#chapter-export-status { margin: .25rem 0; color: var(--muted); font-size: .8rem; }
+.chapter-export-actions { display: flex; flex-wrap: wrap; gap: .35rem .5rem; }
 
 @media (max-width: 780px) {
   .workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(min-content,1fr) auto; }

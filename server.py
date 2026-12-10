@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 ROOT = Path(__file__).resolve().parent
@@ -30,23 +30,42 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 logger = logging.getLogger("uvicorn.error")
 voice = None
-voice_lock = Lock()
+model_lock = Lock()
+speech_lock = Lock()
 
+SpeechText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
 
 class SpeechRequest(BaseModel):
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+    text: SpeechText
 
 
-@app.post("/api/speech")
-def speech(payload: SpeechRequest, request: Request) -> Response:
+class DurationRequest(BaseModel):
+    texts: Annotated[list[SpeechText], Field(min_length=1, max_length=32)]
+
+
+def check_origin(request: Request) -> None:
     origin = request.headers.get("origin")
     if origin and origin != str(request.base_url).rstrip("/"):
         raise HTTPException(status_code=403)
     if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
         raise HTTPException(status_code=403)
 
+
+@app.post("/api/speech/durations")
+def durations(payload: DurationRequest, request: Request) -> list[int]:
+    check_origin(request)
     try:
-        wav, timings = synthesize(payload.text)
+        return plan_sample_counts(payload.texts)
+    except Exception:
+        logger.exception("Kitabın ses süreleri hesaplanamadı")
+        raise HTTPException(status_code=503, detail="Ses süreleri hesaplanamadı.") from None
+
+
+@app.post("/api/speech")
+def speech(payload: SpeechRequest, request: Request) -> Response:
+    check_origin(request)
+    try:
+        wav, timings, sample_count = synthesize(payload.text)
     except Exception:
         logger.exception("Yerel ses üretimi başarısız")
         raise HTTPException(status_code=503, detail="Ses üretilemedi.") from None
@@ -56,15 +75,18 @@ def speech(payload: SpeechRequest, request: Request) -> Response:
     return Response(
         wav,
         media_type="audio/wav",
-        headers={"Cache-Control": "no-store", "X-Word-Timings": encoded_timings},
+        headers={
+            "Cache-Control": "no-store",
+            "X-Word-Timings": encoded_timings,
+            "X-Sample-Count": str(sample_count),
+        },
     )
 
 
-def synthesize(text: str) -> tuple[bytes, list[tuple[str, int, int]]]:
+def get_voice():
     global voice
-    import numpy as np
 
-    with voice_lock:
+    with model_lock:
         if voice is None:
             import torch
             from ema_lightning import EMA
@@ -72,7 +94,30 @@ def synthesize(text: str) -> tuple[bytes, list[tuple[str, int, int]]]:
             torch.set_num_threads(min(4, os.cpu_count() or 1))
             logger.info("EMA Lightning hazırlanıyor. İlk çalıştırmada model indirilir.")
             voice = EMA(device="cpu")
-        result = voice.say(text, seed=0)
+        return voice
+
+
+def plan_sample_counts(texts: list[str]) -> list[int]:
+    from ema_lightning.engine import RATE, batches
+
+    model = get_voice()
+    # The pinned EMA release exposes its exact sample plan before vocoding.
+    # Use the same chunks, speed, seed and pause rounding as a WAV request.
+    groups = [model._pieces(text, 1.0, 0) for text in texts]
+    engine = model._engine
+    pieces = sorted((piece for group in groups for piece in group), key=lambda piece: piece.letters)
+    for batch in batches(pieces, 8):
+        with engine.lock:
+            engine.plan(batch, 1.0)
+    return [sum(piece.frames * engine.hop + round(piece.pause * RATE) for piece in group) for group in groups]
+
+
+def synthesize(text: str) -> tuple[bytes, list[tuple[str, int, int]], int]:
+    import numpy as np
+
+    model = get_voice()
+    with speech_lock:
+        result = model.say(text, seed=0)
 
     samples = (np.clip(result.audio, -1, 1) * 32767).astype("<i2")
     if not samples.size:
@@ -84,7 +129,7 @@ def synthesize(text: str) -> tuple[bytes, list[tuple[str, int, int]]]:
         wav.setframerate(result.sample_rate)
         wav.writeframes(samples.tobytes())
     timings = [(word.text, round(word.start * 1000), round(word.end * 1000)) for word in result.words]
-    return output.getvalue(), timings
+    return output.getvalue(), timings, samples.size
 
 
 app.mount("/", StaticFiles(directory=ROOT / "dist", html=True), name="frontend")

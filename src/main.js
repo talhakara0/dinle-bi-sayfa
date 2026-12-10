@@ -1,0 +1,455 @@
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import './style.css';
+
+GlobalWorkerOptions.workerSrc = workerUrl;
+
+const ids = [
+  'welcome', 'drop', 'choose', 'replace', 'example', 'file', 'file-status',
+  'reader', 'filename', 'previous', 'next', 'page-input', 'page-total',
+  'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
+];
+const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+const audio = new Audio();
+const sentenceSplitter = new Intl.Segmenter('tr', { granularity: 'sentence' });
+
+let book;
+let pageNumber = 1;
+let visiblePage;
+let renderVersion = 0;
+let loadVersion = 0;
+let run;
+const pageCache = new Map();
+
+function setStatus(element, message) {
+  element.textContent = message;
+}
+
+function setFileStatus(message) {
+  setStatus(ui['file-status'], message);
+  ui['file-status'].hidden = !message;
+}
+
+function updateControls() {
+  const isReady = Boolean(visiblePage?.parts.length);
+  ui.play.disabled = !isReady && !run;
+  ui.play.textContent = run ? (run.paused ? 'Devam et' : 'Duraklat') : 'Dinle';
+  ui.reset.hidden = !run;
+}
+
+function stopReading() {
+  run?.controller.abort();
+  run = undefined;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+  ui['page-text'].querySelector('.current')?.classList.remove('current');
+  updateControls();
+}
+
+function splitPage(items, number) {
+  const lines = [];
+  let line = '';
+  let baseline = 0;
+  let height = 0;
+  for (const item of items) {
+    if (!('str' in item)) continue;
+    if (item.str.trim()) {
+      if (!line.trim()) baseline = item.transform[5];
+      height = Math.max(height, item.height);
+    }
+    line += item.str;
+    if (item.hasEOL) {
+      if (line.trim()) lines.push({ text: line.trim(), baseline, height });
+      line = '';
+      height = 0;
+    }
+  }
+  if (line.trim()) lines.push({ text: line.trim(), baseline, height });
+
+  // A page number printed alone at the edge is not narration.
+  if (lines[0]?.text === String(number)) lines.shift();
+  if (lines.at(-1)?.text === String(number)) lines.pop();
+
+  const paragraphs = [];
+  let paragraph = '';
+  let previous;
+  for (const current of lines) {
+    if (previous && previous.height && current.height) {
+      const gap = previous.baseline - current.baseline;
+      const startsParagraph = gap > 2.25 * Math.max(previous.height, current.height);
+      const followsHeading = previous.height > 1.3 * current.height && gap > previous.height;
+      if (startsParagraph || followsHeading) {
+        paragraphs.push(paragraph);
+        paragraph = '';
+      }
+    }
+    paragraph += (paragraph ? '\n' : '') + current.text;
+    previous = current;
+  }
+  if (paragraph) paragraphs.push(paragraph);
+  return paragraphs.flatMap(splitParagraph);
+}
+
+function splitParagraph(paragraph) {
+  const text = paragraph
+    .replace(/\u00ad/gu, '')
+    .replace(/(\p{L})-\n(?=\p{Ll})/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .trim();
+  const parts = [];
+  let current = '';
+  for (const { segment } of sentenceSplitter.segment(text)) {
+    if (current && current.length + segment.length > 480) {
+      parts.push(current.trim());
+      current = '';
+    }
+    for (const word of segment.trim().split(/\s+/u)) {
+      if (current && current.length + word.length + 1 > 480) {
+        parts.push(current.trim());
+        current = '';
+      }
+      // A malformed PDF may contain a long token with no spaces.
+      if (word.length > 480) {
+        if (current) parts.push(current.trim());
+        const pieces = Array.from(word);
+        while (pieces.length > 240) parts.push(pieces.splice(0, 240).join(''));
+        current = pieces.join('') + ' ';
+      } else {
+        current += word + ' ';
+      }
+    }
+  }
+  if (current) parts.push(current.trim());
+  return parts;
+}
+
+function getPage(number) {
+  if (!pageCache.has(number)) {
+    const entry = book.getPage(number).then(async (page) => {
+      const { items } = await page.getTextContent();
+      return { page, parts: splitPage(items, number) };
+    });
+    pageCache.set(number, entry);
+    entry.catch(() => {
+      if (pageCache.get(number) === entry) pageCache.delete(number);
+    });
+    if (pageCache.size > 6) pageCache.delete(pageCache.keys().next().value);
+  }
+  return pageCache.get(number);
+}
+
+async function showPage(number) {
+  const version = ++renderVersion;
+  pageNumber = number;
+  visiblePage = undefined;
+  ui['page-input'].value = number;
+  ui['page-total'].textContent = `/ ${book.numPages}`;
+  ui.previous.disabled = number === 1;
+  ui.next.disabled = number === book.numPages;
+  ui['page-text'].replaceChildren();
+  updateControls();
+  setStatus(ui['player-status'], 'Sayfa açılıyor…');
+
+  try {
+    const result = await getPage(number);
+    if (version !== renderVersion) return;
+    const base = result.page.getViewport({ scale: 1 });
+    const width = Math.min(ui.sheet.clientWidth, 1000);
+    const scale = (width / base.width) * Math.min(devicePixelRatio, 2);
+    const viewport = result.page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.id = 'page-canvas';
+    canvas.setAttribute('aria-label', `${number}. PDF sayfası önizlemesi`);
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    await result.page.render({ canvas, viewport }).promise;
+    if (version !== renderVersion) return;
+    ui['page-canvas'].replaceWith(canvas);
+    ui['page-canvas'] = canvas;
+    const blocks = result.parts.map((part) => {
+      const paragraph = document.createElement('p');
+      paragraph.textContent = part;
+      return paragraph;
+    });
+    ui['page-text'].replaceChildren(...blocks);
+    ui['page-text'].scrollTop = 0;
+    visiblePage = result;
+    setStatus(ui['player-status'], result.parts.length ? '' : 'Bu sayfada seçilebilir metin bulunamadı.');
+    updateControls();
+    return result;
+  } catch (error) {
+    if (version !== renderVersion) return;
+    console.error('PDF sayfası işlenemedi.', error);
+    const canvas = ui['page-canvas'];
+    canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    setStatus(ui['player-status'], 'Bu sayfa açılamadı. Başka bir sayfa seçebilirsin.');
+    updateControls();
+  }
+}
+
+async function openBook(data, name) {
+  const version = ++loadVersion;
+  stopReading();
+  setFileStatus('PDF açılıyor…');
+  let task;
+  try {
+    const bytes = await data();
+    if (version !== loadVersion) return;
+    task = getDocument({
+      data: bytes,
+      cMapUrl: '/pdf-assets/cmaps/',
+      standardFontDataUrl: '/pdf-assets/standard_fonts/',
+      wasmUrl: '/pdf-assets/wasm/',
+      iccUrl: '/pdf-assets/iccs/',
+      isEvalSupported: false,
+    });
+    const loaded = await task.promise;
+    if (version !== loadVersion) {
+      await task.destroy();
+      return;
+    }
+    const oldBook = book;
+    stopReading();
+    book = loaded;
+    pageCache.clear();
+    ui.filename.textContent = name.replace(/\.pdf$/iu, '');
+    ui['page-input'].max = loaded.numPages;
+    ui.welcome.hidden = true;
+    ui.reader.hidden = false;
+    ui.replace.hidden = false;
+    setFileStatus('');
+    const firstPage = showPage(1);
+    if (oldBook) void oldBook.loadingTask.destroy().catch(() => {});
+    await firstPage;
+  } catch (error) {
+    if (task) void task.destroy().catch(() => {});
+    if (version !== loadVersion) return;
+    setFileStatus(error?.name === 'PasswordException'
+      ? 'Bu PDF şifreli. Kilidi açılmış bir PDF seç.'
+      : 'PDF açılamadı. Geçerli bir PDF dosyası seçip tekrar dene.');
+  }
+}
+
+function openFile(file) {
+  if (file) void openBook(async () => new Uint8Array(await file.arrayBuffer()), file.name);
+}
+
+function navigate(value) {
+  if (!book) return;
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1 || number > book.numPages || number === pageNumber) {
+    ui['page-input'].value = pageNumber;
+    return;
+  }
+  stopReading();
+  void showPage(number);
+}
+
+function queuedAudio(part, signal) {
+  const pending = fetch('/api/speech', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: part }),
+    signal,
+  }).then((response) => {
+    if (!response.ok) throw new Error('Ses hazırlanamadı. Tekrar denemek için Dinle’ye bas.');
+    return response.blob();
+  });
+  // Preloaded requests may finish or abort before the player awaits them.
+  pending.catch(() => {});
+  return pending;
+}
+
+function waitForResume(session) {
+  const { signal } = session.controller;
+  signal.throwIfAborted();
+  if (!session.paused) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    function resume() {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }
+    function abort() {
+      session.resume = undefined;
+      reject(signal.reason);
+    }
+    session.resume = resume;
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+function waitForAudio(signal) {
+  return new Promise((resolve, reject) => {
+    function cleanup() {
+      audio.removeEventListener('ended', ended);
+      audio.removeEventListener('error', error);
+      signal.removeEventListener('abort', abort);
+    }
+    function ended() {
+      cleanup();
+      resolve();
+    }
+    function error() {
+      cleanup();
+      reject(new Error('Ses oynatılamadı.'));
+    }
+    function abort() {
+      cleanup();
+      reject(signal.reason);
+    }
+    audio.addEventListener('ended', ended, { once: true });
+    audio.addEventListener('error', error, { once: true });
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+function followingPart(source, number, parts, index, signal) {
+  if (index + 1 < parts.length) {
+    return Promise.resolve({ number, index: index + 1, clip: queuedAudio(parts[index + 1], signal) });
+  }
+
+  const next = (async () => {
+    for (let target = number + 1; target <= source.numPages; target += 1) {
+      signal.throwIfAborted();
+      const result = await getPage(target);
+      signal.throwIfAborted();
+      if (result.parts.length) {
+        return { number: target, index: 0, clip: queuedAudio(result.parts[0], signal) };
+      }
+    }
+  })();
+  next.catch(() => {});
+  return next;
+}
+
+async function playFromPage(firstIndex = 0) {
+  if (!visiblePage?.parts.length) return;
+  const source = book;
+  stopReading();
+  const session = { controller: new AbortController(), paused: false, active: false };
+  run = session;
+  const { signal } = session.controller;
+  updateControls();
+
+  let entry = { number: pageNumber, index: firstIndex, clip: queuedAudio(visiblePage.parts[firstIndex], signal) };
+  try {
+    while (entry) {
+      signal.throwIfAborted();
+      if (entry.number !== pageNumber) {
+        if (!await showPage(entry.number)) {
+          throw new Error('Sonraki sayfa açılamadı.');
+        }
+        signal.throwIfAborted();
+      }
+      setStatus(ui['player-status'], `${entry.number}. sayfanın sesi hazırlanıyor…`);
+      const clip = await entry.clip;
+      await waitForResume(session);
+      signal.throwIfAborted();
+
+      const objectUrl = URL.createObjectURL(clip);
+      const paragraph = ui['page-text'].children[entry.index];
+      paragraph?.classList.add('current');
+      if (paragraph) {
+        const text = ui['page-text'];
+        text.scrollTop += paragraph.getBoundingClientRect().top - text.getBoundingClientRect().top;
+      }
+      try {
+        audio.src = objectUrl;
+        audio.playbackRate = Number(ui.speed.value);
+        session.active = true;
+        const ended = waitForAudio(signal);
+        ended.catch(() => {});
+        try {
+          await audio.play();
+        } catch (error) {
+          signal.throwIfAborted();
+          if (error.name !== 'NotAllowedError' && !session.paused) throw error;
+          session.paused = true;
+          updateControls();
+          setStatus(ui['player-status'], 'Sesi başlatmak için Devam et’e bas.');
+        }
+        if (!session.paused) setStatus(ui['player-status'], `${entry.number}. sayfa okunuyor.`);
+        const next = followingPart(source, entry.number, visiblePage.parts, entry.index, signal);
+        await ended;
+        entry = await next;
+      } finally {
+        session.active = false;
+        paragraph?.classList.remove('current');
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+    signal.throwIfAborted();
+    setStatus(ui['player-status'], 'Okuma tamamlandı.');
+  } catch (error) {
+    if (!signal.aborted) setStatus(ui['player-status'], error.message || 'Okuma sırasında bir sorun oluştu.');
+  } finally {
+    if (run === session) stopReading();
+  }
+}
+
+function togglePlayback() {
+  if (!run) {
+    void playFromPage();
+    return;
+  }
+  const session = run;
+  session.paused = !session.paused;
+  if (session.paused) {
+    audio.pause();
+    setStatus(ui['player-status'], 'Duraklatıldı.');
+  } else if (session.active) {
+    audio.play().then(() => {
+      if (run === session && !session.paused) setStatus(ui['player-status'], `${pageNumber}. sayfa okunuyor.`);
+    }).catch(() => {
+      if (run !== session || session.paused) return;
+      session.paused = true;
+      updateControls();
+      setStatus(ui['player-status'], 'Ses başlatılamadı. Devam et’e tekrar bas.');
+    });
+  } else {
+    session.resume?.();
+    session.resume = undefined;
+    setStatus(ui['player-status'], 'Ses hazırlanıyor…');
+  }
+  updateControls();
+}
+
+for (const button of [ui.choose, ui.replace]) {
+  button.addEventListener('click', () => ui.file.click());
+}
+ui.file.addEventListener('change', () => {
+  openFile(ui.file.files[0]);
+  ui.file.value = '';
+});
+ui.example.addEventListener('click', () => {
+  void openBook(async () => {
+    const response = await fetch('/ornek.pdf');
+    if (!response.ok) throw new Error('Örnek PDF açılamadı.');
+    return new Uint8Array(await response.arrayBuffer());
+  }, 'Kıyıda Bir Sabah.pdf');
+});
+ui.drop.addEventListener('dragover', (event) => {
+  event.preventDefault();
+  ui.drop.classList.add('dragging');
+});
+ui.drop.addEventListener('dragleave', (event) => {
+  if (!ui.drop.contains(event.relatedTarget)) ui.drop.classList.remove('dragging');
+});
+ui.drop.addEventListener('drop', (event) => {
+  event.preventDefault();
+  ui.drop.classList.remove('dragging');
+  openFile(event.dataTransfer.files[0]);
+});
+ui.previous.addEventListener('click', () => navigate(pageNumber - 1));
+ui.next.addEventListener('click', () => navigate(pageNumber + 1));
+ui['page-input'].addEventListener('change', () => navigate(ui['page-input'].value));
+ui['page-input'].addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') ui['page-input'].blur();
+});
+ui.play.addEventListener('click', togglePlayback);
+ui.reset.addEventListener('click', () => {
+  stopReading();
+  if (visiblePage?.parts.length) void playFromPage();
+});
+ui.speed.addEventListener('change', () => { audio.playbackRate = Number(ui.speed.value); });

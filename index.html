@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f3ec">
+    <meta name="description" content="PDF kitaplarını cihazında Türkçe sesle dinle.">
+    <title>Dinle Bi’ Sayfa · Türkçe PDF Okuyucu</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="sound-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Dinle Bi’ Sayfa</div>
+      <div class="top-note"><span></span> Cihazında çalışır</div>
+      <button class="button neutral compact" id="replace" type="button" hidden>Başka PDF aç</button>
+    </header>
+    <main>
+      <section class="welcome" id="welcome" aria-labelledby="welcome-title">
+        <div class="welcome-copy">
+          <h1 id="welcome-title">PDF kitaplarını<br><em>Türkçe dinle.</em></h1>
+          <p>Bir sayfa seç, dinlemeye başla. Ses bilgisayarında üretilir.</p>
+        </div>
+        <div class="drop" id="drop">
+          <div class="book-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p>PDF’yi buraya bırak</p>
+          <button class="button primary" id="choose" type="button">PDF seç</button>
+          <button class="text-button" id="example" type="button">Örnek PDF ile dene</button>
+        </div>
+      </section>
+      <input id="file" type="file" accept="application/pdf,.pdf" hidden>
+      <p id="file-status" class="file-status" role="status" hidden></p>
+      <section id="reader" class="reader" aria-label="PDF okuyucu" hidden>
+        <div class="reader-heading">
+          <h1 id="filename"></h1>
+          <div class="pagination">
+            <button class="button neutral icon" type="button" id="previous" aria-label="Önceki sayfa">‹</button>
+            <label class="sr-only" for="page-input">Sayfa numarası</label>
+            <input id="page-input" type="number" min="1" step="1" inputmode="numeric">
+            <span id="page-total"></span>
+            <button class="button neutral icon" type="button" id="next" aria-label="Sonraki sayfa">›</button>
+          </div>
+        </div>
+        <div class="workspace">
+          <div class="sheet" id="sheet"><canvas id="page-canvas" aria-label="PDF sayfası önizlemesi"></canvas></div>
+          <aside class="player" aria-labelledby="player-title">
+            <div class="player-title">
+              <h2 id="player-title">Sesli okuma</h2>
+              <span>EMA Lightning · Türkçe</span>
+            </div>
+            <div class="player-controls">
+              <button class="button primary play" id="play" type="button" disabled>Dinle</button>
+              <label for="speed" class="sr-only">Oynatma hızı</label>
+              <select id="speed">
+                <option value="0.75">0,75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1,25×</option>
+                <option value="1.5">1,5×</option>
+                <option value="2">2×</option>
+              </select>
+            </div>
+            <p id="player-status" role="status"></p>
+            <button class="text-button reset" type="button" id="reset" hidden>Baştan başlat</button>
+            <div class="transcript">
+              <h3>Sayfa metni</h3>
+              <div id="page-text"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

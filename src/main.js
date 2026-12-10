@@ -14,7 +14,7 @@ const ids = [
   'welcome', 'drop', 'choose', 'replace', 'example', 'file', 'file-status',
   'reader', 'filename', 'previous', 'next', 'page-input', 'page-total',
   'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
-  'download-clip', 'download-book', 'download-status',
+  'download-clip', 'download-book', 'download-book-label', 'download-status',
   'elapsed', 'seek', 'duration',
   'add-note', 'view-notes', 'note-count', 'note-editor', 'note-form', 'close-editor',
   'note-location', 'note-quote', 'note-body', 'note-error', 'save-note',
@@ -397,7 +397,7 @@ async function exportBook() {
   const { signal } = job;
   const wav = new WaveExport();
   ui['download-status'].hidden = false;
-  ui['download-book'].textContent = 'İndirmeyi iptal et';
+  setStatus(ui['download-book-label'], 'İndirmeyi iptal et');
   try {
     for (let number = 1; number <= count; number += 1) {
       signal.throwIfAborted();
@@ -416,7 +416,7 @@ async function exportBook() {
     setStatus(ui['download-status'], signal.aborted ? 'İndirme iptal edildi.' : error.message);
   } finally {
     exportJob = undefined;
-    ui['download-book'].textContent = 'Kitabı WAV indir';
+    setStatus(ui['download-book-label'], 'Kitabı WAV indir');
   }
 }
 

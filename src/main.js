@@ -3,6 +3,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './style.css';
 import { alignTimings, tokenize, wordAt } from './word-timing.js';
 import { WaveExport } from './wave.js';
+import { noteContext } from './note-context.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -12,6 +13,9 @@ const ids = [
   'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
   'download-clip', 'download-book', 'download-status',
   'elapsed', 'seek', 'duration',
+  'add-note', 'view-notes', 'note-count', 'note-editor', 'note-form', 'close-editor',
+  'note-location', 'note-quote', 'note-body', 'note-error', 'save-note',
+  'notes-dialog', 'notes-empty', 'notes-list',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -25,6 +29,8 @@ let loadVersion = 0;
 let run;
 let latestClip;
 let exportJob;
+let notes = [];
+let draft;
 const pageCache = new Map();
 
 function setStatus(element, message) {
@@ -253,6 +259,8 @@ async function openBook(data, name) {
     exportJob?.abort();
     latestClip = undefined;
     ui['download-clip'].disabled = true;
+    notes = [];
+    renderNotes();
     book = loaded;
     pageCache.clear();
     ui.filename.textContent = name.replace(/\.pdf$/iu, '');
@@ -454,7 +462,7 @@ async function playFromPage(firstIndex = 0) {
       const text = visiblePage.parts[entry.index];
       const tokens = tokenize(text);
       const ranges = alignTimings(tokens, timings);
-      session.cue = { text, tokens, ranges, index: entry.index };
+      session.cue = { text, tokens, ranges, page: entry.number, index: entry.index };
       paragraph?.classList.add('current');
       if (paragraph) {
         const transcript = ui['page-text'];
@@ -524,6 +532,56 @@ function togglePlayback() {
   updateControls();
 }
 
+function locationLabel(note) {
+  return `Sayfa ${note.page}${note.time === undefined ? '' : ` · Bölüm ${note.part + 1} · ${clockTime(note.time)}`}`;
+}
+
+function renderNotes() {
+  setStatus(ui['note-count'], notes.length);
+  ui['notes-empty'].hidden = Boolean(notes.length);
+  ui['notes-list'].replaceChildren(...notes.map((note) => {
+    const item = document.createElement('li');
+    const location = document.createElement('strong');
+    location.textContent = locationLabel(note);
+    item.append(location);
+    if (note.quote) {
+      const quote = document.createElement('blockquote');
+      quote.textContent = note.quote;
+      item.append(quote);
+    }
+    const body = document.createElement('p');
+    body.textContent = note.body;
+    item.append(body);
+    return item;
+  }));
+}
+
+function openNoteEditor() {
+  if (!book) return;
+  draft = noteContext(pageNumber, run?.cue, audio.currentTime);
+  if (run && !run.paused) togglePlayback();
+  setStatus(ui['note-location'], locationLabel(draft));
+  setStatus(ui['note-quote'], draft.quote);
+  ui['note-quote'].hidden = !draft.quote;
+  ui['note-form'].reset();
+  setStatus(ui['note-error'], '');
+  ui['note-editor'].showModal();
+}
+
+function saveNote(event) {
+  event.preventDefault();
+  if (!draft) return;
+  const body = ui['note-body'].value.trim();
+  if (!body) {
+    setStatus(ui['note-error'], 'Notunu yaz.');
+    return;
+  }
+  notes.push({ ...draft, body });
+  renderNotes();
+  ui['note-editor'].close();
+  draft = undefined;
+}
+
 for (const button of [ui.choose, ui.replace]) {
   button.addEventListener('click', () => ui.file.click());
 }
@@ -570,3 +628,7 @@ ui['download-clip'].addEventListener('click', () => {
   if (latestClip) downloadFile(latestClip.blob, latestClip.name);
 });
 ui['download-book'].addEventListener('click', () => void exportBook());
+ui['add-note'].addEventListener('click', openNoteEditor);
+ui['close-editor'].addEventListener('click', () => ui['note-editor'].close());
+ui['note-form'].addEventListener('submit', saveNote);
+ui['view-notes'].addEventListener('click', () => ui['notes-dialog'].showModal());

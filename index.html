@@ -67,6 +67,10 @@
             <button class="text-button" type="button" id="download-clip" disabled>Okunan bölümü indir</button>
             <button class="text-button" type="button" id="download-book">Kitabı WAV indir</button>
             <p id="download-status" role="status" hidden></p>
+            <div class="note-actions">
+              <button class="button neutral" id="add-note" type="button">Not al</button>
+              <button class="button neutral" id="view-notes" type="button">Notlarım <span id="note-count">0</span></button>
+            </div>
             <div class="transcript">
               <h3>Sayfa metni</h3>
               <div id="page-text"></div>
@@ -74,6 +78,28 @@
           </aside>
         </div>
       </section>
+      <dialog id="note-editor" aria-labelledby="note-editor-title">
+        <form id="note-form">
+          <header class="dialog-header">
+            <h2 id="note-editor-title">Not al</h2>
+            <button class="button neutral icon" id="close-editor" type="button" aria-label="Notu kapat">×</button>
+          </header>
+          <p id="note-location"></p>
+          <blockquote id="note-quote" hidden></blockquote>
+          <label for="note-body">Notun</label>
+          <textarea id="note-body" rows="5" maxlength="4000" placeholder="Aklında kalmasını istediğin şeyi yaz…" autofocus></textarea>
+          <p id="note-error" role="status"></p>
+          <button class="button primary" id="save-note" type="submit">Notu kaydet</button>
+        </form>
+      </dialog>
+      <dialog id="notes-dialog" aria-labelledby="notes-title">
+        <header class="dialog-header">
+          <h2 id="notes-title">Notlarım</h2>
+          <form method="dialog"><button class="button neutral icon" aria-label="Notları kapat">×</button></form>
+        </header>
+        <p id="notes-empty">Bu kitapta henüz bir notun yok.</p>
+        <ol id="notes-list"></ol>
+      </dialog>
     </main>
     <script type="module" src="/src/main.js"></script>
   </body>

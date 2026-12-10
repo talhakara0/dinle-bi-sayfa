@@ -57,6 +57,9 @@ let chapters;
 let downloadRanges = [];
 let displayedChapters = [];
 let chapterRows = [];
+let chapterObserver;
+let chapterSearchFrame;
+const chapterSearchKeys = new WeakMap();
 let scrubbing = false;
 let latestClip;
 let exportState;
@@ -804,6 +807,7 @@ function updateChapterDurations() {
 }
 
 function renderChapters() {
+  chapterObserver?.disconnect();
   const ranges = new Map(downloadRanges.map(({ entry, end }) => [entry, end]));
   const entries = ranges.size ? [...ranges.keys()] : chapters?.entries ?? [];
   const root = Math.min(...entries.map(({ depth }) => depth));
@@ -821,7 +825,10 @@ function renderChapters() {
   const query = chapterKey(ui['chapter-search'].value);
   const hasSubheadings = roots.length < entries.length;
   displayedChapters = query || ui['chapter-subheadings'].checked ? entries : roots;
-  const filtered = displayedChapters.filter((entry) => chapterKey(entry.title).includes(query));
+  const filtered = query ? displayedChapters.filter((entry) => {
+    if (!chapterSearchKeys.has(entry)) chapterSearchKeys.set(entry, chapterKey(entry.title));
+    return chapterSearchKeys.get(entry).includes(query);
+  }) : displayedChapters;
   ui['chapter-options'].hidden = !hasSubheadings;
   ui['chapter-search'].hidden = !entries.length;
   ui['chapters-empty'].hidden = !chapters || Boolean(filtered.length);
@@ -829,7 +836,22 @@ function renderChapters() {
     ? 'Eşleşen bölüm yok.'
     : 'Bu PDF’de ayırt edilebilir bölüm başlığı bulunamadı.');
   chapterRows = [];
-  ui['chapters-list'].replaceChildren(...filtered.map((entry) => {
+  const list = ui['chapters-list'];
+  list.replaceChildren();
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'button neutral compact chapter-more';
+  more.textContent = 'Daha fazla bölüm göster';
+  let cursor = 0;
+  function append() {
+    list.append(...filtered.slice(cursor, cursor + 40).map(makeRow));
+    cursor += 40;
+    more.hidden = cursor >= filtered.length;
+    if (more.hidden) chapterObserver?.disconnect();
+    updateChapterDurations();
+    updateChapterPlayback();
+  }
+  function makeRow(entry) {
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
@@ -877,9 +899,18 @@ function renderChapters() {
       item.append(download);
     }
     return item;
-  }));
-  updateChapterDurations();
-  updateChapterPlayback();
+  }
+  const previousMore = list.nextElementSibling;
+  if (previousMore?.classList.contains('chapter-more')) previousMore.remove();
+  list.after(more);
+  more.addEventListener('click', append);
+  append();
+  if (!more.hidden && typeof IntersectionObserver !== 'undefined') {
+    chapterObserver = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !more.hidden) append();
+    }, { root: list.parentElement, rootMargin: '80px' });
+    chapterObserver.observe(more);
+  }
 }
 
 function openChapters() {
@@ -1100,7 +1131,14 @@ ui['close-editor'].addEventListener('click', () => ui['note-editor'].close());
 ui['note-form'].addEventListener('submit', saveNote);
 ui['view-notes'].addEventListener('click', () => ui['notes-dialog'].showModal());
 ui['view-chapters'].addEventListener('click', openChapters);
-ui['chapter-search'].addEventListener('input', renderChapters);
+ui['chapters-dialog'].addEventListener('close', () => {
+  chapterObserver?.disconnect();
+  cancelAnimationFrame(chapterSearchFrame);
+});
+ui['chapter-search'].addEventListener('input', () => {
+  cancelAnimationFrame(chapterSearchFrame);
+  chapterSearchFrame = requestAnimationFrame(renderChapters);
+});
 ui['chapter-subheadings'].addEventListener('change', renderChapters);
 ui['record-note'].addEventListener('click', () => void toggleRecording());
 ui['remove-recording'].addEventListener('click', () => {

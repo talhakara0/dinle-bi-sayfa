@@ -216,6 +216,7 @@ dialog audio { width: 100%; margin-top: .55rem; }
 .chapter-options input { accent-color: var(--accent); }
 .chapters-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .15rem .22rem .3rem; }
 #chapters-list { display: grid; gap: .35rem; list-style: none; padding: 0; margin: 0; }
+.chapter-more { display: block; margin: .65rem auto .2rem; }
 #chapters-list li { display: flex; align-items: center; gap: .4rem; padding-inline-end: .35rem; border: 1px solid var(--line); border-radius: .65rem; background: #fffdf8; }
 #chapters-list li:has([aria-current]) { border-color: #a7af85; background: #edf0df; }
 .chapter-button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; flex: 1; min-width: 0; min-height: 3.65rem; gap: .5rem; padding: .6rem .5rem .6rem .6rem; border: 0; border-radius: .55rem; background: transparent; color: var(--ink); text-align: start; }

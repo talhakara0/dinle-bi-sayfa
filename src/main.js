@@ -11,6 +11,7 @@ const ids = [
   'reader', 'filename', 'previous', 'next', 'page-input', 'page-total',
   'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
   'download-clip', 'download-book', 'download-status',
+  'elapsed', 'seek', 'duration',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -42,12 +43,28 @@ function updateControls() {
   ui.reset.hidden = !run;
 }
 
+function clockTime(seconds) {
+  const whole = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+function updateTimeline() {
+  const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+  ui.seek.disabled = !duration;
+  ui.seek.max = duration;
+  ui.seek.value = duration ? audio.currentTime : 0;
+  setStatus(ui.elapsed, clockTime(audio.currentTime));
+  setStatus(ui.duration, clockTime(duration));
+  ui.seek.setAttribute('aria-valuetext', `${ui.elapsed.textContent} / ${ui.duration.textContent}`);
+}
+
 function stopReading() {
   run?.controller.abort();
   run = undefined;
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
+  updateTimeline();
   ui['page-text'].querySelector('.current')?.classList.remove('current');
   updateControls();
 }
@@ -545,6 +562,10 @@ ui.reset.addEventListener('click', () => {
   if (visiblePage?.parts.length) void playFromPage();
 });
 ui.speed.addEventListener('change', () => { audio.playbackRate = Number(ui.speed.value); });
+for (const event of ['loadedmetadata', 'durationchange', 'timeupdate', 'seeking']) {
+  audio.addEventListener(event, updateTimeline);
+}
+ui.seek.addEventListener('input', () => { audio.currentTime = Number(ui.seek.value); });
 ui['download-clip'].addEventListener('click', () => {
   if (latestClip) downloadFile(latestClip.blob, latestClip.name);
 });

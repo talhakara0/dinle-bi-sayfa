@@ -64,6 +64,8 @@ canvas { display: block; width: 100%; height: auto; margin: auto; background: wh
 .player-title h2 { font: 400 1.95rem/1 Georgia, serif; letter-spacing: -.05em; margin: 0 0 .5rem; }
 .player-title span, #player-status { font-size: .85rem; color: var(--muted); }
 .player-controls { display: flex; gap: .55rem; margin-top: 1.2rem; }
+.timeline { display: flex; align-items: center; gap: .55rem; margin-top: 1rem; color: var(--muted); font-size: .83rem; font-variant-numeric: tabular-nums; }
+.timeline input { min-width: 2rem; flex: 1; accent-color: var(--accent); }
 .play { flex: 1; }
 #player-status { min-height: 1.2em; margin: .75rem 0 0; }
 .reset { font-size: .85rem; margin: .2rem 0 0; }

@@ -46,6 +46,11 @@
               <h2 id="player-title">Sesli okuma</h2>
               <span>EMA Lightning · Türkçe</span>
             </div>
+            <div class="timeline">
+              <output id="elapsed" for="seek">0:00</output>
+              <input id="seek" type="range" min="0" max="0" step="0.05" value="0" aria-label="Ses parçasında ilerle" disabled>
+              <output id="duration" for="seek">0:00</output>
+            </div>
             <div class="player-controls">
               <button class="button primary play" id="play" type="button" disabled>Dinle</button>
               <label for="speed" class="sr-only">Oynatma hızı</label>

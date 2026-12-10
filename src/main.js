@@ -28,6 +28,7 @@ const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)])
 const audio = new Audio();
 const sentenceSplitter = new Intl.Segmenter('tr', { granularity: 'sentence' });
 const narrow = matchMedia('(max-width: 780px)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 let book;
 let bookId;
@@ -43,6 +44,7 @@ let notes = [];
 let draft;
 let recording;
 let showOriginal = false;
+let pageTurn;
 const pageCache = new Map();
 
 function setStatus(element, message) {
@@ -258,6 +260,7 @@ function updateSpread() {
 }
 
 async function showPage(number) {
+  const from = pageNumber;
   const version = ++renderVersion;
   canvasVersion += 1;
   pageNumber = number;
@@ -278,6 +281,14 @@ async function showPage(number) {
     if (version !== renderVersion) return;
     ui['page-text'].replaceChildren(...textBlocks(result.parts));
     ui['page-text'].scrollTop = 0;
+    pageTurn?.cancel();
+    if (number !== from && !showOriginal && !reducedMotion.matches) {
+      const side = number > from ? 1 : -1;
+      pageTurn = ui['active-leaf'].animate([
+        { opacity: 0.64, transform: `perspective(950px) rotateY(${side * 7}deg)` },
+        { opacity: 1, transform: 'perspective(950px) rotateY(0)' },
+      ], { duration: 250, easing: 'ease-out' });
+    }
     visiblePage = result;
     if (showOriginal) void renderOriginal(result.page);
     setStatus(ui['player-status'], result.parts.length ? '' : 'Bu sayfada seçilebilir metin bulunamadı.');
@@ -432,6 +443,14 @@ function followWords(paragraph, ranges) {
     if (next !== highlighted) {
       highlighted?.classList.remove('spoken');
       next?.classList.add('spoken');
+      if (next) {
+        const transcript = ui['page-text'];
+        const frame = transcript.getBoundingClientRect();
+        const bounds = next.getBoundingClientRect();
+        if (bounds.bottom > frame.bottom || bounds.top < frame.top) {
+          transcript.scrollTop += bounds.top - frame.top - 15;
+        }
+      }
       highlighted = next;
     }
     frame = requestAnimationFrame(draw);
@@ -821,6 +840,19 @@ ui['note-editor'].addEventListener('close', () => {
 });
 ui['notes-dialog'].addEventListener('close', () => showVoice(ui['note-audio']));
 narrow.addEventListener('change', updateSpread);
+ui.spread.addEventListener('keydown', (event) => {
+  if (event.target !== ui.spread || !book) return;
+  const spread = openSpread(pageNumber, book.numPages, narrow.matches || showOriginal);
+  const target = {
+    ArrowLeft: pageNumber - 1,
+    ArrowRight: pageNumber + 1,
+    PageUp: spread.previous,
+    PageDown: spread.next,
+  }[event.key];
+  if (target == null) return;
+  event.preventDefault();
+  if (target >= 1 && target <= book.numPages) navigate(target);
+});
 ui['view-mode'].addEventListener('click', () => {
   showOriginal = !showOriginal;
   ui['view-mode'].setAttribute('aria-pressed', showOriginal);

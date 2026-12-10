@@ -26,7 +26,7 @@ body {
 button, input, select { font: inherit; }
 button, select { cursor: pointer; }
 button:disabled { cursor: default; opacity: .48; }
-button:focus-visible, select:focus-visible, input:focus-visible {
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, .spread:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -171,6 +171,7 @@ dialog audio { width: 100%; margin-top: .55rem; }
 .book-leaf:last-child { border-radius: .55rem 1.1rem 1rem .45rem; }
 .spread.single-page .active-leaf { border-radius: .8rem; }
 .folio { display: block; min-height: 2rem; margin: 0 0 1rem auto; padding: 0; font-size: .82rem; font-variant-numeric: tabular-nums; text-align: end; }
+.active-leaf .folio { font-weight: 750; color: var(--accent); }
 .leaf-text { font: clamp(1rem, 1.65vw, 1.225rem)/1.57 Georgia, serif; max-height: clamp(21rem, calc(56vh - 5.7rem), 34rem); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .leaf-text p { margin: 0 0 1.05em; }
 .leaf-text .leaf-heading { font-size: 1.35em; font-weight: 700; }

@@ -118,8 +118,11 @@
       </section>
       <dialog id="chapters-dialog" aria-labelledby="chapters-title">
         <header class="dialog-header">
-          <h2 id="chapters-title">Bölümler</h2>
-          <form method="dialog"><button class="button neutral icon" aria-label="Bölümleri kapat">×</button></form>
+          <div class="chapters-heading">
+            <h2 id="chapters-title">Bölümler</h2>
+            <p id="chapters-book"></p>
+          </div>
+          <form method="dialog"><button class="button neutral icon" aria-label="Bölümleri kapat" autofocus>×</button></form>
         </header>
         <p id="chapters-source" class="chapters-source" role="status"></p>
         <section id="chapter-export" hidden aria-label="Bölüm ses dosyası">
@@ -134,8 +137,10 @@
         <label class="sr-only" for="chapter-search">Bölüm ara</label>
         <input id="chapter-search" type="search" placeholder="Bölüm ara…">
         <label class="chapter-options" id="chapter-options" hidden><input id="chapter-subheadings" type="checkbox"> Alt başlıkları göster</label>
-        <p id="chapters-empty" hidden></p>
-        <ol id="chapters-list"></ol>
+        <div class="chapters-scroll">
+          <p id="chapters-empty" hidden></p>
+          <ol id="chapters-list"></ol>
+        </div>
       </dialog>
       <dialog id="note-editor" aria-labelledby="note-editor-title">
         <form id="note-form">

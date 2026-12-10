@@ -10,6 +10,8 @@
   --accent: #535d41;
   --accent-hover: #394532;
   --highlight: #e4e9b6;
+  --page-edge-x: clamp(.72rem, 2.22vw, 2.4rem);
+  --page-edge-y: clamp(.72rem, 2.52vh, 1.5rem);
 }
 
 * { box-sizing: border-box; }
@@ -18,7 +20,7 @@ body {
   margin: 0;
   min-width: 280px;
   min-height: 100dvh;
-  padding: clamp(1rem, 5.8vh, 4.8rem) clamp(.65rem, 5vw, 5rem);
+  padding: var(--page-edge-y) var(--page-edge-x);
   background: url('/keten-arkaplan.webp') center / cover fixed, #e7ddcb;
 }
 button, input, select, textarea { font: inherit; }
@@ -34,13 +36,16 @@ button:disabled { cursor: default; opacity: .44; }
 }
 
 .app-shell {
-  width: min(100%, 1120px);
-  margin: auto;
-  padding: 1.1rem clamp(1rem, 3vw, 2.35rem) .9rem;
+  display: flex; flex-direction: column;
+  width: 100%; min-height: calc(100dvh - 2 * var(--page-edge-y));
+  padding: clamp(.5rem, 1.1vw, .95rem) clamp(.6rem, 1.7vw, 1.85rem) .55rem;
   border: 1px solid #fffaf0;
   border-radius: .48rem;
   background: var(--paper);
   box-shadow: 0 1rem 3.4rem #56482f42, 0 .15rem .4rem #56482f24;
+}
+.app-shell > main, .welcome, .reader, .reader-deck {
+  display: flex; flex: 1; flex-direction: column; min-width: 0;
 }
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: .55rem 1rem;
@@ -82,10 +87,9 @@ button:disabled { cursor: default; opacity: .44; }
 .text-button { border: 0; color: var(--accent-hover); background: transparent; padding: .35rem .3rem; text-decoration: underline; text-underline-offset: .22em; }
 .text-button:hover:enabled { color: #202719; }
 
-.app-shell:has(.welcome:not([hidden])) { padding-bottom: 1.05rem; }
 .morning {
-  display: grid; justify-items: end; align-items: stretch; min-height: 30rem;
-  padding: 1.35rem; margin-top: .85rem; border: 1px solid #d4c7aa; border-radius: .37rem;
+  display: grid; flex: 1; justify-items: end; align-items: stretch; min-height: min(30rem, 65dvh);
+  padding: clamp(.55rem, 1.6vw, 1.35rem); margin-top: .65rem; border: 1px solid #d4c7aa; border-radius: .37rem;
   background: url('/sabah-isigi.webp') center 56% / cover, #e6dbc1;
 }
 .morning.dragging { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -108,10 +112,14 @@ button:disabled { cursor: default; opacity: .44; }
 .morning button:focus-visible { outline-color: #fff2cd; }
 .file-status { margin: 1rem auto; text-align: center; color: #713b2b; }
 
-.reader-deck { min-width: 0; }
-.workspace { display: grid; grid-template-columns: minmax(9.7rem, .58fr) minmax(0, 1.7fr); column-gap: clamp(1.4rem, 4vw, 3.35rem); }
+.workspace {
+  display: grid; flex: 1; grid-template-columns: clamp(10rem, 21%, 19rem) minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, 1fr) auto;
+  column-gap: clamp(.8rem, 2.6vw, 2.7rem);
+}
 .book-rail {
-  align-self: center; min-width: 0; padding: .7rem clamp(.8rem, 2.3vw, 1.65rem) 1.35rem .45rem;
+  align-self: start; min-width: 0; margin-top: clamp(1.15rem, 6.75vh, 3.75rem);
+  padding: .7rem clamp(.8rem, 2.3vw, 1.65rem) 1.35rem .45rem;
   border-right: 1px solid var(--line);
 }
 .rail-brand h1 {
@@ -131,7 +139,7 @@ button:disabled { cursor: default; opacity: .44; }
 .reading-toolbar .text-button { font-size: .73rem; }
 .spread { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
 .spread.single-page { grid-template-columns: minmax(0,1fr); }
-.book-leaf { min-width: 0; min-height: 23rem; padding: 0 clamp(.5rem, 2.2vw, 1.5rem) 1.55rem 0; }
+.book-leaf { min-width: 0; min-height: min(20rem, 47dvh); padding: 0 clamp(.35rem, 1.4vw, 1.25rem) .9rem 0; }
 .book-leaf + .book-leaf:not([hidden]) { padding-left: 1.05rem; border-left: 1px solid var(--line); }
 .folio {
   display: flex; justify-content: space-between; align-items: baseline;
@@ -141,9 +149,10 @@ button:disabled { cursor: default; opacity: .44; }
 .folio .text-button { padding: 0 .15rem; }
 #active-folio { color: var(--accent-hover); font-variant-numeric: tabular-nums; }
 .leaf-text {
-  color: var(--ink); max-height: max(22rem, 56dvh); overflow: auto; overscroll-behavior: contain;
+  color: var(--ink); max-height: max(12rem, calc(100dvh - 12rem)); overflow: auto; overscroll-behavior: contain;
   overflow-wrap: anywhere; font: clamp(1.07rem, 1.72vw, 1.27rem)/1.68 Georgia, serif;
 }
+.single-page .leaf-text { max-width: 78ch; }
 .leaf-text p { margin: 0 0 .9em; }
 .leaf-text .leaf-heading { font: 400 clamp(2.05rem, 4.35vw, 3.52rem)/1.08 Georgia, serif; letter-spacing: -.06em; margin: .05em 0 .43em; }
 .two-pages .leaf-text .leaf-heading { font-size: clamp(1.35rem, 2.35vw, 2.15rem); }
@@ -195,29 +204,28 @@ textarea { display: block; width: 100%; resize: vertical; margin: .45rem 0; padd
 dialog audio { width: 100%; margin-top: .55rem; }
 
 @media (max-width: 780px) {
-  body { padding: .85rem .62rem; }
-  .morning { min-height: 25rem; }
-  .workspace { grid-template-columns: minmax(0,1fr); }
+  .workspace { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(min-content,1fr) auto; }
   .book-rail {
     display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .5rem .8rem;
-    border-right: 0; border-bottom: 1px solid var(--line); padding: .73rem 0 .55rem;
+    border-right: 0; border-bottom: 1px solid var(--line); margin-top: 0; padding: .73rem 0 .55rem;
   }
   .rail-brand h1 { font-size: 1.65rem; letter-spacing: -.055em; }
   .rail-brand p { margin: .28rem 0 0; }
   #download-status { flex-basis: 100%; margin: 0; }
   .reading-toolbar { min-height: 2.1rem; padding-top: .27rem; }
-  .book-leaf { min-height: 17rem; padding: 0 .1rem .8rem; }
-  .leaf-text { max-height: min(60dvh, 30rem); }
+  .book-leaf { min-height: min(16rem, 42dvh); padding: 0 .1rem .6rem; }
+  .leaf-text { max-height: max(12rem, calc(100dvh - 17rem)); }
 }
 @media (max-width: 525px) {
-  .app-shell { padding: .58rem .72rem .55rem; }
+  .app-shell { padding: .45rem .55rem .4rem; }
   .topbar { flex-wrap: wrap; }
   .brand { font-size: 1.12rem; }
   .sound-mark { height: 1.55rem; width: 1.55rem; }
   .header-tools { gap: .28rem; }
   .pagination { gap: .22rem; }
   #page-input { width: 2.28rem; }
-  .pagination .icon { width: 1.45rem; }
+  .pagination .icon { width: 1.8rem; height: 2.24rem; }
+  #page-input { height: 2.24rem; }
   .player {
     grid-template-columns: minmax(0,1fr) auto; gap: .2rem .48rem; bottom: .2rem; padding: .42rem 0 .22rem;
   }
@@ -225,9 +233,9 @@ dialog audio { width: 100%; margin-top: .55rem; }
   .player-cover,.volume,#player-page { display: none; }
   .player-caption { display: flex; gap: .45rem; align-items: baseline; }
   .player-tools .note-actions { flex-direction: column; align-items: flex-start; gap: .08rem; margin-top: 0; }
-  .player-controls { gap: .25rem; }
+  .player-controls { gap: .25rem; flex-wrap: wrap; }
   .play { min-width: 4.6rem; }
-  .morning { min-height: 28rem; align-items: end; background-position: 41% center; padding: .55rem; }
+  .morning { min-height: min(28rem, 72dvh); align-items: end; background-position: 41% center; padding: .45rem; }
   .morning-panel { width: 100%; padding: .83rem .93rem; }
   .morning h1 { font-size: 2.55rem; }
   .morning h1 br { display: none; }

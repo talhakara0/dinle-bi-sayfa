@@ -16,10 +16,27 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
+  async function assertViewportFit(contentSelector) {
+    const gaps = await page.evaluate((selector) => {
+      const shell = document.querySelector('.app-shell').getBoundingClientRect();
+      const content = document.querySelector(selector).getBoundingClientRect();
+      return {
+        left: shell.left,
+        right: innerWidth - shell.right,
+        bottom: innerHeight - content.bottom,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    }, contentSelector);
+    assert.ok(gaps.left <= 36 && gaps.right <= 36 && gaps.bottom <= 38, JSON.stringify(gaps));
+    assert.equal(gaps.overflow, 0);
+  }
+
   async function openExample() {
     await page.goto(url);
+    await assertViewportFit('#drop');
     await page.getByRole('button', { name: 'Örnek PDF’yi aç' }).click();
     await page.waitForSelector('#play:enabled');
+    await assertViewportFit('.player');
   }
 
   async function assertWav(button, minSeconds) {
@@ -74,7 +91,7 @@ try {
   await page.locator('#view-mode').click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#facing-leaf').waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  await assertViewportFit('.player');
   await assertWav('#download-book', 20);
   assert.deepEqual(errors, []);
   console.log('Sayfa çevirme, özgün PDF, mobil görünüm ve kitabın tek WAV çıktısı doğrulandı.');

@@ -146,7 +146,7 @@ button:disabled { cursor: default; opacity: .44; }
   color: var(--muted); font-size: .66rem; font-weight: 640; letter-spacing: .083em; text-transform: uppercase;
   min-height: 1.4rem; margin: 0 0 .65rem;
 }
-.folio .text-button { padding: 0 .15rem; }
+.folio .text-button { margin-inline-start: auto; padding: 0 .15rem; }
 #active-folio { color: var(--accent-hover); font-variant-numeric: tabular-nums; }
 .leaf-text {
   color: var(--ink); max-height: max(12rem, calc(100dvh - 12rem)); overflow: auto; overscroll-behavior: contain;

@@ -2,6 +2,7 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './style.css';
 import { alignTimings, tokenize, wordAt } from './word-timing.js';
+import { WaveExport } from './wave.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -9,7 +10,7 @@ const ids = [
   'welcome', 'drop', 'choose', 'replace', 'example', 'file', 'file-status',
   'reader', 'filename', 'previous', 'next', 'page-input', 'page-total',
   'page-canvas', 'sheet', 'play', 'speed', 'player-status', 'reset', 'page-text',
-  'download-clip',
+  'download-clip', 'download-book', 'download-status',
 ];
 const ui = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 const audio = new Audio();
@@ -22,6 +23,7 @@ let renderVersion = 0;
 let loadVersion = 0;
 let run;
 let latestClip;
+let exportJob;
 const pageCache = new Map();
 
 function setStatus(element, message) {
@@ -231,6 +233,7 @@ async function openBook(data, name) {
     }
     const oldBook = book;
     stopReading();
+    exportJob?.abort();
     latestClip = undefined;
     ui['download-clip'].disabled = true;
     book = loaded;
@@ -283,6 +286,42 @@ function queuedAudio(part, signal) {
   // Preloaded requests may finish or abort before the player awaits them.
   pending.catch(() => {});
   return pending;
+}
+
+async function exportBook() {
+  if (exportJob) {
+    exportJob.abort();
+    return;
+  }
+  if (!book) return;
+  const name = ui.filename.textContent;
+  const count = book.numPages;
+  const job = new AbortController();
+  exportJob = job;
+  const { signal } = job;
+  const wav = new WaveExport();
+  ui['download-status'].hidden = false;
+  ui['download-book'].textContent = 'İndirmeyi iptal et';
+  try {
+    for (let number = 1; number <= count; number += 1) {
+      signal.throwIfAborted();
+      setStatus(ui['download-status'], `Sayfa ${number} / ${count} seslendiriliyor…`);
+      const { parts } = await getPage(number);
+      for (const part of parts) {
+        signal.throwIfAborted();
+        const { blob } = await queuedAudio(part, signal);
+        await wav.add(blob);
+      }
+    }
+    signal.throwIfAborted();
+    downloadFile(wav.finish(), `${name}.wav`);
+    setStatus(ui['download-status'], 'Kitabın WAV dosyası hazır.');
+  } catch (error) {
+    setStatus(ui['download-status'], signal.aborted ? 'İndirme iptal edildi.' : error.message);
+  } finally {
+    exportJob = undefined;
+    ui['download-book'].textContent = 'Kitabı WAV indir';
+  }
 }
 
 function followWords(paragraph, ranges) {
@@ -509,3 +548,4 @@ ui.speed.addEventListener('change', () => { audio.playbackRate = Number(ui.speed
 ui['download-clip'].addEventListener('click', () => {
   if (latestClip) downloadFile(latestClip.blob, latestClip.name);
 });
+ui['download-book'].addEventListener('click', () => void exportBook());

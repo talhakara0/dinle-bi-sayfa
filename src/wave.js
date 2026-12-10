@@ -28,8 +28,14 @@ export class WaveExport {
   #header;
   #frames = [];
   #bytes = 0;
+  #disk;
+
+  constructor(disk) { this.#disk = disk; }
 
   get size() { return this.#bytes; }
+  get onDisk() { return Boolean(this.#disk); }
+
+  dispose() { return this.#disk?.dispose(); }
 
   async add(wav) {
     const header = await wav.slice(0, WAV_HEADER_SIZE).arrayBuffer();
@@ -49,7 +55,9 @@ export class WaveExport {
       throw new Error('Ses parçalarının biçimleri birleştirilemiyor.');
     }
     this.#header ??= header;
-    this.#frames.push(wav.slice(WAV_HEADER_SIZE));
+    const frames = wav.slice(WAV_HEADER_SIZE);
+    if (this.#disk) await this.#disk.write(frames, WAV_HEADER_SIZE + this.#bytes);
+    else this.#frames.push(frames);
     this.#bytes += size;
   }
 
@@ -58,6 +66,41 @@ export class WaveExport {
     const view = new DataView(this.#header);
     view.setUint32(4, 36 + this.#bytes, true);
     view.setUint32(40, this.#bytes, true);
+    if (this.#disk) return this.#disk.finish(this.#header);
     return new Blob([this.#header, ...this.#frames], { type: 'audio/wav' });
+  }
+}
+
+export async function openDiskWave() {
+  let directory;
+  let filename;
+  try {
+    const root = await navigator.storage.getDirectory();
+    directory = await root.getDirectoryHandle('wav-exports', { create: true });
+    for await (const [name, file] of directory.entries()) {
+      if (file.kind === 'file' && Date.now() - (await file.getFile()).lastModified > 86_400_000) {
+        await directory.removeEntry(name).catch(() => {});
+      }
+    }
+    filename = `${crypto.randomUUID()}.wav`;
+    const file = await directory.getFileHandle(filename, { create: true });
+    const writer = await file.createWritable();
+    let closed = false;
+    return new WaveExport({
+      write: (data, position) => writer.write({ type: 'write', data, position }),
+      async finish(header) {
+        await writer.write({ type: 'write', data: header, position: 0 });
+        await writer.close();
+        closed = true;
+        return file.getFile();
+      },
+      async dispose() {
+        if (!closed) await writer.abort().catch(() => {});
+        await directory.removeEntry(filename).catch(() => {});
+      },
+    });
+  } catch {
+    if (filename) await directory?.removeEntry(filename).catch(() => {});
+    return new WaveExport();
   }
 }

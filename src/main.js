@@ -1,7 +1,7 @@
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './style.css';
 import { alignTimings, tokenize, wordAt } from './word-timing.js';
-import { WAV_DATA_LIMIT } from './wave.js';
+import { openDiskWave, WAV_DATA_LIMIT, WAV_PART_LIMIT } from './wave.js';
 import { noteContext } from './note-context.js';
 import { loadNotes, pdfKey, saveBookNote } from './note-store.js';
 import { recordVoice, releaseMicrophone } from './voice-note.js';
@@ -391,6 +391,7 @@ async function openBook(data, name) {
     }
     stopReading();
     exportState?.controller?.abort();
+    releaseExport(exportState);
     exportState = undefined;
     renderChapterExport();
     latestClip = undefined;
@@ -506,6 +507,12 @@ function refreshDownloads() {
   renderChapterExport();
 }
 
+function releaseExport(state) {
+  if (!state?.dispose) return;
+  if (state.saved) setTimeout(state.dispose, 35_000);
+  else void state.dispose();
+}
+
 function saveExport() {
   if (!exportState?.blob) return;
   downloadFile(exportState.blob, exportState.name);
@@ -522,6 +529,7 @@ async function exportWave(target, cursor = target.start, sequence = 1) {
   if (exportState?.controller || !book) return;
   const source = book;
   const previous = sequence > 1 ? exportState : undefined;
+  if (!previous) releaseExport(exportState);
   const controller = new AbortController();
   const state = { target, sequence, controller, message: 'Ses hazırlanıyor…' };
   exportState = state;
@@ -530,10 +538,13 @@ async function exportWave(target, cursor = target.start, sequence = 1) {
     ui['chapter-export'].scrollIntoView({ block: 'nearest' });
   }
   const { signal } = controller;
+  const wav = await openDiskWave();
   try {
+    signal.throwIfAborted();
     const { blob, next } = await prepareWavePart(cursor, target.end, {
       signal,
-      limit: target.kind === 'book' ? WAV_DATA_LIMIT : undefined,
+      wav,
+      limit: target.kind === 'book' && wav.onDisk ? WAV_DATA_LIMIT : WAV_PART_LIMIT,
       readParts: async (page) => (await getPage(page, source)).parts,
       speak: async (text, signal) => (await completeClip(text, signal)).blob,
       onPage(page, last) {
@@ -546,13 +557,18 @@ async function exportWave(target, cursor = target.start, sequence = 1) {
     });
     signal.throwIfAborted();
     const part = next || sequence > 1 ? ` - parça ${sequence}` : '';
+    releaseExport(previous);
     Object.assign(state, {
-      blob, next, name: `${target.filename}${part}.wav`,
+      blob, next, dispose: () => wav.dispose(), name: `${target.filename}${part}.wav`,
       message: part ? `${sequence}. parça hazır.` : target.kind === 'book'
         ? 'Kitabın WAV dosyası hazır.' : 'Bölümün WAV dosyası hazır.',
     });
   } catch (error) {
-    if (exportState !== state) return;
+    await wav.dispose();
+    if (exportState !== state) {
+      releaseExport(previous);
+      return;
+    }
     const message = signal.aborted ? 'İndirme iptal edildi.' : error.message;
     if (previous) exportState = previous;
     exportState.message = message;

@@ -74,6 +74,14 @@ try {
   await page.getByRole('button', { name: /^Bölümler/ }).click();
   await page.getByRole('button', { name: 'Mavi Defter bölümünü WAV olarak hazırla' }).click();
   await page.locator('#chapter-export-save').waitFor({ timeout: 90_000 });
+  const writtenToDisk = await page.evaluate(async () => {
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle('wav-exports');
+    for await (const [, file] of directory.entries()) {
+      if (file.kind === 'file' && (await file.getFile()).size > 44) return true;
+    }
+    return false;
+  });
+  assert.equal(writtenToDisk, true);
   const sectionDuration = await assertWav('#chapter-export-save', 1);
   const [minutes, seconds] = durationText.split(':').map(Number);
   assert.equal(minutes * 60 + seconds, Math.round(sectionDuration));
